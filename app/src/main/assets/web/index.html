@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Wordlay word game</title>
+<meta name="claude:search" content="A pastel turn-based crossword tile game for one to four players, in English, Afrikaans or both at once. People drag letter tiles onto a board that zooms on its own, play computer opponents, a daily puzzle, teams or co-op, and learn through a step-by-step rules guide. It has word meanings, best-move replay, a word collection, badges and statistics. Also known as a Scrabble-style word board game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="app.css">
+</head><body>
+<section id="home">
+ <div id="hero"><h1 aria-label="Wordlay"></h1></div>
+ <div class="page" id="homeb">
+  <button class="big main" id="resume" hidden></button>
+  <button class="big main" data-go="setup" id="playB"><svg width="30" height="30"><use href="#i-play"/></svg><span>Play on this phone<small>Friends, family or the computer</small></span></button>
+  <button class="big" data-go="near"><svg width="30" height="30"><use href="#i-near"/></svg><span>Play phone to phone<small>2 to 4 phones nearby, no internet needed</small></span></button>
+  <button class="big" id="dayB"><svg width="30" height="30"><use href="#i-day"/></svg><span>Daily puzzle<small id="daynote">One board, one chance</small></span></button>
+  <div class="grid2"><button data-go="rules">How to play</button><button data-go="stats">My stats</button><button id="dictH">Dictionary</button><button id="setB">Settings</button></div>
+  <p class="note" id="dict" role="status">Loading dictionaries</p>
+  <div class="studio"><svg viewBox="0 0 108 108" aria-hidden="true"><use href="#i-studio"/></svg><span>Developed by Houtenhuiz Development Studio</span></div>
+ </div>
+</section>
+
+<section id="setup" hidden><div class="page">
+ <div class="bar"><button class="icon" data-go="home" aria-label="Back"><svg width="24" height="24"><use href="#i-back"/></svg></button><h2 id="setT">New game</h2></div>
+ <div class="group" id="seats"></div><div id="opts" style="display:contents"></div>
+ <div class="stick"><button class="main" id="start">Start game</button></div>
+</div></section>
+
+<section id="near" hidden><div class="page">
+ <div class="bar"><button class="icon" data-go="home" aria-label="Back"><svg width="24" height="24"><use href="#i-back"/></svg></button><h2>Phone to phone</h2></div>
+ <div class="group"><label for="myname"><h3>Your name</h3></label><input type="text" id="myname" maxlength="14" autocomplete="off"></div>
+ <div class="two" id="nearB"><button class="main" id="hostB">Host a game</button><button id="joinB">Join a game</button></div>
+ <div class="group" id="nearL"></div>
+</div></section>
+
+<section id="game" hidden>
+ <div id="top"><div id="scores"></div><button class="icon" id="zoomB" aria-label="Zoom board"></button><button class="icon" id="dictB" aria-label="Dictionary"><svg width="24" height="24"><use href="#i-book"/></svg></button><button class="icon" id="menuB" aria-label="Game menu"><svg width="24" height="24"><use href="#i-menu"/></svg></button></div>
+ <div id="net" hidden role="status"></div>
+ <div id="field"><div id="board" class="board" aria-label="Board"></div><svg id="drain" hidden aria-hidden="true"><rect x="3" y="3" rx="4" fill="none" stroke="var(--line)" stroke-width="6" pathLength="100" stroke-dasharray="100 100"/></svg></div>
+ <div id="hand"></div>
+</section>
+
+<section id="rules" hidden><div class="page">
+ <div class="bar"><button class="icon" data-go="home" aria-label="Close"><svg width="24" height="24"><use href="#i-back"/></svg></button><h2 id="rT"></h2></div>
+ <div id="stage"></div><p id="rP" style="font-size:18px" role="status"></p><div class="dots" id="rD"></div>
+ <div class="two stick"><button id="rB">Back</button><button class="main" id="rN">Next</button></div>
+</div></section>
+
+<section id="stats" hidden><div class="page" id="statsP"></div></section>
+<section id="replay" hidden><div class="page" id="replayP"></div></section>
+
+<dialog id="blank"><h2>Choose a letter for the blank</h2><div id="letters"></div></dialog>
+<dialog id="words2"><h2>Dictionary</h2><input id="look" type="search" placeholder="Type a word" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search the dictionary"><div id="found" aria-live="polite"></div><button class="main" data-shut>Close</button></dialog>
+<dialog id="pop"></dialog>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<g id="i-studio"><path d="M22 0H86A22 22 0 0 1 108 22V86A22 22 0 0 1 86 108H22A22 22 0 0 1 0 86V22A22 22 0 0 1 22 0Z"/><path fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" d="M28 26H40V82H28ZM68 26H80V82H68ZM40 26L54 48 68 26M40 82L54 60 68 82M40 48H47.500M60.500 48H68M40 60H47.500M60.500 60H68"/></g>
+<g fill="none" stroke="currentColor" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round">
+<g id="i-back" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></g>
+<g id="i-menu" stroke="currentColor" stroke-width="2.500" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></g>
+<g id="i-book" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round"><path d="M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13"/></g>
+<g id="i-play" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linejoin="round"><rect x="3" y="3" width="11" height="11" rx="3"/><rect x="16" y="3" width="11" height="11" rx="3"/><rect x="3" y="16" width="11" height="11" rx="3"/></g>
+<g id="i-near" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="9" height="17" rx="2.500"/><rect x="19" y="7" width="9" height="17" rx="2.500"/><path d="M13.500 12.500q1.500-1.500 3 0M12.500 8.500q2.500-2.500 5 0"/></g>
+<g id="i-day" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="24" height="21" rx="4"/><path d="M3 12h24M10 2.500v5M20 2.500v5M15 15.500v6M12 18.500h6"/></g>
+</g></defs></svg>
+<script src="js/engine.js"></script><script src="js/net.js"></script><script src="js/app.js"></script><script src="js/extras.js"></script>
+</body></html>
