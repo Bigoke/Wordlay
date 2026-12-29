@@ -9,7 +9,7 @@ const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const today = (d = new Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const nice = d => d.split('-').reverse().join('/');
 const me = Object.assign({ id: Math.random().toString(36).slice(2, 10), name: '', look: '', sound: true, buzz: true, names: ['', '', '', ''], bots: ['', 'medium', 'easy', 'hard'], count: 2, opts: {} }, load('me', {}));
-me.opts = Object.assign({ lang: 'en', shape: 'classic', mode: 'solo', check: 'live', powers: false, blitz: false, kids: false }, me.opts);
+me.opts = Object.assign({ lang: 'en', shape: 'classic', mode: 'solo', check: 'live', powers: false, blitz: false, kids: false, theme: false }, me.opts);
 const saveMe = () => store('me', me);
 const BOTS = { easy: 'Meerkat', medium: 'Kudu', hard: 'Leopard' };
 const LANGS = { en: 'English', af: 'Afrikaans', mix: 'Both' };
@@ -32,9 +32,9 @@ const feel = {
 };
 
 /* ---------- pages and pop-ups ---------- */
-const PAGES = ['home', 'setup', 'near', 'game', 'rules', 'stats', 'replay'], enter = {};
+const PAGES = ['home', 'setup', 'near', 'game', 'rules', 'stats', 'replay', 'journey', 'league'], enter = {};
 function go(p) {
-  if (p !== 'game' && page === 'game') clearTimeout(S && S.timer);
+  if (p !== 'game' && page === 'game') { clearTimeout(S && S.timer); window.Live && Live.stop(); }
   if (p === 'home') { if (lobby || S && S.role !== 'local') Net.stop(); lobby = null; near = false; S = null; }
   page = p; PAGES.forEach(x => $(x).hidden = x !== p); scrollTo(0, 0); enter[p] && enter[p]();
   try { window.WordlayPhone && WordlayPhone.awake(p === 'game'); } catch (e) { }
@@ -82,7 +82,7 @@ function optsHtml(o) {
   <div class="group"><h3>Play as</h3>${seg('mode', { solo: 'Each for themselves', teams: 'Two teams', coop: 'Together' })}<p class="note">${{ solo: 'Highest score wins.', teams: 'Players 1 and 3 against players 2 and 4.', coop: 'Everyone works towards one target score before the tiles run out.' }[o.mode]}</p></div>
   ${o.kids ? '' : `<div class="group"><h3>Board</h3><div class="shapes">${Object.keys(SHAPES).map(s => `<button data-k="shape" data-v="${s}" aria-pressed="${o.shape === s}">${thumb(s)}${SHAPES[s]}</button>`).join('')}</div></div>`}
   <div class="group"><h3>Word check</h3>${seg('check', { live: 'Live check', challenge: 'Challenge' })}<p class="note">${o.check === 'live' ? 'Every word is checked before you can play it.' : 'Words are not checked, so you can bluff. The next player may challenge.'}</p></div>
-  <div class="group">${sw('powers', 'Power tiles', 'Once a game: double, freeze or swap a letter')}${sw('blitz', '60-second turns', 'The edge of the board drains away')}${sw('kids', 'Kids mode', 'Smaller board, hints and family-friendly words')}</div>`;
+  <div class="group">${sw('powers', 'Power tiles', 'Once a game: double, freeze or swap a letter')}${sw('theme', 'Hidden theme', `Words on a secret topic earn ${E.THEME} extra. Guess the topic for ${E.GUESS}`)}${sw('blitz', '60-second turns', 'The edge of the board drains away')}${sw('kids', 'Kids mode', 'Smaller board, hints and family-friendly words')}</div>`;
 }
 $('opts').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const o = me.opts, k = b.dataset.k; o[k] = b.dataset.v || !o[k]; if (o.mode === 'teams') me.count = 4; saveMe(); drawSetup(); };
 function drawSetup() {
@@ -144,6 +144,7 @@ function changed(first) {
   if (key !== S.key) { const same = S.key && S.key.startsWith(G.gid + G.turnNo + G.phase); reset(); if (!same) fit(); S.key = key; S.order = shown() >= 0 ? letters().map((_, i) => i) : []; }
   S.mode = ''; const l = G.log[G.log.length - 1];
   if (!first && G.log.length > S.seen && l && l.p) { S.fx = l.p >= 25 ? 'wave' : 'pop'; hot() || l.s === S.seat ? feel.play(l.p) : feel.other(); }
+  if (!first && G.log.length > S.seen && window.onPlay) onPlay(l);
   S.seen = G.log.length;
   if (S.role === 'host') broadcast();
   if (!G.opt.daily) store('save', G.phase === 'over' ? null : { G, role: S.role, seat: S.seat, bk: S.bk });
@@ -175,6 +176,8 @@ function boardHtml(G, o = {}) {
 function scores() {
   const G = S.G, on = s => s === G.turn && G.phase !== 'over', P = G.players;
   if (G.opt.daily) return `<div class="on"><span>Daily puzzle ${nice(G.opt.daily)}</span><b>${P[0].score || 'Best is ' + G.top.pts}</b></div>`;
+  if (G.opt.kind === 'ghost') { const k = Math.min(G.turnNo, G.opt.ghost.length), g = G.opt.ghost.slice(0, k).reduce((a, l) => a + l.p, 0), l = G.opt.ghost[k - 1]; return `<div class="on"><span>You, turn ${Math.min(k + 1, G.opt.turns)} of ${G.opt.turns}</span><b>${P[0].score}</b></div><div><span>Ghost${l ? ': ' + esc(l.w || 'no word') + ' ' + l.p : ''}</span><b>${g}</b></div>`; }
+  if (G.opt.kind === 'town' && G.target) return `<div class="on"><span>Turn ${Math.min(G.turnNo + 1, G.opt.turns)} of ${G.opt.turns}, goal ${G.target}</span><b>${P[0].score}</b><span class="goal"><i style="width:${Math.min(100, P[0].score / G.target * 100)}%"></i></span></div>`;
   if (G.opt.mode === 'coop') { const t = E.sum(G); return `<div class="on"><span>${esc(P[G.turn].name)} plays, target ${G.target}</span><b>${t}</b><span class="goal"><i style="width:${Math.min(100, t / G.target * 100)}%"></i></span></div>`; }
   if (G.opt.mode === 'teams') return [0, 1].map(t => `<div class="${G.turn % 2 === t && G.phase !== 'over' ? 'on' : ''}"><span>${P.map((p, s) => s % 2 === t ? on(s) ? `<strong>${esc(p.name)}</strong>` : esc(p.name) : '').filter(Boolean).join(' + ')}</span><b>${E.total(G, t)}</b></div>`).join('');
   return P.map((p, s) => `<div class="${on(s) ? 'on' : ''}"><span>${esc(p.name)}</span><b>${p.score}</b></div>`).join('');
@@ -183,8 +186,9 @@ function render(fresh) {
   const G = S.G, f = document.activeElement, kp = f && f.dataset ? f.dataset.i != null ? `#board [data-i="${f.dataset.i}"]` : f.dataset.r != null ? `#rack [data-r="${f.dataset.r}"]` : null : null;
   const c = mine() ? E.check(G, put(), D) : null; S.c = c;
   $('scores').innerHTML = scores(); $('board').style.setProperty('--n', G.n);
-  $('board').innerHTML = boardHtml(G, { draft: mine() ? put() : [], last: G.last, wrong: c && G.opt.check === 'live' ? c.bad.flatMap(x => x.cells) : [], fx: S.fx, hint: S.hint && S.hint.n > 1 ? S.hint.cells : null, fresh });
+  $('board').innerHTML = boardHtml(G, { draft: mine() ? put() : S.table && S.peer || [], last: G.last, wrong: c && G.opt.check === 'live' ? c.bad.flatMap(x => x.cells) : [], fx: S.fx, hint: S.hint && S.hint.n > 1 ? S.hint.cells : null, fresh });
   $('hand').innerHTML = G.phase === 'over' ? over() : hot() && !mine() || G.phase === 'hand' && shown() === G.turn && (G.undo || G.note) ? card() : rack(c);
+  if (S.table) { look(); if (mine()) { const d = put(), k = JSON.stringify(d); if (k !== S.sent) { S.sent = k; Net.send(S.role === 'host' ? Object.values(S.eps)[0] : S.up, { t: 'draft', p: d }); } } else S.sent = ''; }
   net(); clock(); if (kp && document.querySelector(kp)) document.querySelector(kp).focus();
 }
 const lastLine = () => { const l = S.G.log[S.G.log.length - 1]; return l ? `${l.n}: ${l.t}${l.p ? ', ' + plural(l.p, 'point') : ''}` : 'The first word covers the star.'; };
@@ -196,12 +200,12 @@ function card() {
 }
 function rack(c) {
   const G = S.G, L = letters(), my = mine(), any = S.draft.length, live = G.opt.check === 'live', p = G.players[shown()], daily = G.opt.daily;
-  let m = S.msg || (!my ? `${lastLine()}` : S.swap ? 'Tap the tiles you want to swap' : S.mode === 'freeze' ? 'Tap an empty square to freeze it' : S.mode === 'steal' ? 'Tap the letter you want to give away' : S.sure ? 'Tap Pass again to skip your turn'
-    : c ? c.issue || (live && c.bad.length ? c.bad.map(x => x.w).join(', ') + (c.bad.length > 1 ? ' are' : ' is') + ' not in the dictionary' : plural(c.pts, 'point') + (c.all ? `, all seven +${E.FULL_RACK}` : '') + (c.bridge ? `, bridge +${E.BRIDGE}` : '') + (c.dbl ? ', doubled' : ''))
+  let m = S.msg || (!my ? `${lastLine()}` : S.swap ? 'Tap the tiles you want to swap' : S.mode === 'freeze' ? 'Tap an empty square to freeze it' : S.mode === 'steal' ? 'Flick a tile off the top of the screen, or tap it' : S.sure ? 'Tap Pass again to skip your turn'
+    : c ? c.issue || (live && c.bad.length ? c.bad.map(x => x.w).join(', ') + (c.bad.length > 1 ? ' are' : ' is') + ' not in the dictionary' : plural(c.pts, 'point') + (c.all ? `, all seven +${E.FULL_RACK}` : '') + (c.bridge ? `, bridge +${E.BRIDGE}` : '') + (c.local.length ? `, local word +${E.LOCAL * c.local.length}` : '') + (c.dbl ? ', doubled' : ''))
       : S.hint ? S.hint.text : S.sel >= 0 ? 'Now tap a square' : G.log.length && !daily ? lastLine() : daily ? 'Find the best play you can' : 'Your turn. ' + lastLine());
   const okk = c && !c.issue && (!live || !c.bad.length);
   let chips = c ? c.words.map(x => `<button data-w="${x.w}" class="${live ? x.good ? 'good' : 'poor' : ''}" aria-label="${x.w}${live ? x.good ? ', valid' : ', not in the dictionary' : ''}, look it up">${live ? x.good ? '✓ ' : '✕ ' : ''}${x.w} ${x.pts}</button>`).join('') : '';
-  if (my && !any && !S.swap) chips = (G.opt.kids ? '<button data-a="hint">Hint</button>' : '') + (p.power ? `<button data-a="power" class="main">Power tile</button>` : '') + (G.dbl ? '<button class="good" disabled>Turn doubled</button>' : '') + (daily ? '' : `<button data-a="log">${G.bag.length || G.bagN || 0} tiles in the bag</button>`);
+  if (my && !any && !S.swap) chips = (G.opt.kids ? '<button data-a="hint">Hint</button>' : '') + (p.power ? `<button data-a="power" class="main">Power tile</button>` : '') + (G.dbl ? '<button class="good" disabled>Turn doubled</button>' : '') + (G.theme && !p.guessed ? '<button data-a="guess">Guess the theme</button>' : '') + (G.opt.local ? '<button data-a="local">Local words</button>' : '') + (daily ? '' : `<button data-a="log">${G.bag.length || G.bagN || 0} tiles in the bag</button>`);
   if (!my) chips = `<button disabled>${esc(G.players[G.turn].name)}${G.players[G.turn].bot ? ' is thinking' : ' to play'}</button>`;
   const slots = S.order.map(r => S.draft.some(t => t.r === r) ? '<i></i>' : `<button class="tile${S.sel === r || S.swap && S.swap.has(r) ? ' sel' : ''}" data-r="${r}" aria-pressed="${S.sel === r || !!(S.swap && S.swap.has(r))}" aria-label="${L[r] === '_' ? 'Blank' : L[r]}, ${G.val[L[r]]} points">${L[r] === '_' ? '' : face(L[r], G.val[L[r]])}</button>`).join('');
   const off = my ? '' : 'disabled';
@@ -212,11 +216,14 @@ function rack(c) {
 function over() {
   const G = S.G, P = G.players; let t, x;
   if (G.opt.daily) { const s = P[0].score, b = G.top.pts, r = s / b; t = r >= 1 ? 'Perfect play!' : r >= .8 ? 'Brilliant' : r >= .55 ? 'Well played' : 'Good try'; x = `${s} of ${b} points. ${r >= 1 ? 'You matched the best play.' : 'The best word was ' + G.top.words[0] + '.'}`; }
+  else if (G.opt.town) { const n = S.stars || 0; t = n ? '★'.repeat(n) + '☆'.repeat(3 - n) : 'Not this time'; x = G.target ? `${P[0].score} points, the goal was ${G.target}` : `${P[0].name} ${P[0].score}, ${P[1].name} ${P[1].score}`; }
+  else if (G.opt.kind === 'ghost') { t = G.won.length ? 'You beat your ghost' : 'The ghost wins'; x = `${P[0].score} against ${G.target - 1}${S.newGhost ? '. This game is your new ghost.' : ''}`; }
   else if (G.opt.mode === 'coop') { t = G.won.length ? 'You did it together' : 'So close'; x = `${E.sum(G)} of ${G.target} points`; }
-  else { const n = [...new Set(G.won.map(s => G.opt.mode === 'teams' ? P.filter((_, i) => i % 2 === s % 2).map(p => p.name).join(' and ') : P[s].name))]; t = G.draw ? 'It is a draw' : n[0] + (G.opt.mode === 'teams' ? ' win' : ' wins'); x = [...P].sort((a, b) => b.score - a.score).map(p => p.name + ' ' + p.score).join(', '); }
+  else { const n = [...new Set(G.won.map(s => G.opt.mode === 'teams' ? P.filter((_, i) => i % 2 === s % 2).map(p => p.name).join(' and ') : P[s].name))]; t = G.draw ? 'It is a draw' : n[0] + (G.opt.mode === 'teams' || n[0] === 'You' ? ' win' : ' wins'); x = [...P].sort((a, b) => b.score - a.score).map(p => p.name + ' ' + p.score).join(', '); }
+  if (G.theme && G.theme !== 'secret') x += `. The hidden theme was ${Wordlore.THEMES[G.theme][0].toLowerCase()}`;
   const nb = (S.badges || []).map(b => b.n).join(', ');
   return `<div class="pass"><b>${esc(t)}</b><span class="note">${esc(x)}${nb ? `<br><strong style="color:var(--ok)">New badge: ${esc(nb)}</strong>` : ''}</span></div>
-  <div class="two"><button data-a="${G.opt.daily ? 'showbest' : 'replay'}">${G.opt.daily ? 'See the best play' : 'Best-move replay'}</button><button data-a="share">Share picture</button></div><button class="main" data-a="again">${G.opt.daily ? 'Done' : 'Play again'}</button>`;
+  <div id="over4">${G.opt.daily ? '<button data-a="showbest">See the best play</button>' : '<button data-a="replay">Best-move replay</button><button data-a="coach">Coach</button><button data-a="film">Game film</button>'}<button data-a="share">Share picture</button></div><button class="main" data-a="again">${G.opt.daily ? 'Done' : G.opt.town ? 'Back to the journey' : 'Play again'}</button>`;
 }
 
 /* ---------- actions ---------- */
@@ -226,7 +233,10 @@ const doing = {
   swap() { S.draft = []; S.sel = -1; S.swap = new Set; render(); }, cancel() { S.swap = null; S.mode = ''; render(); }, doswap: () => act({ k: 'swap', r: [...S.swap] }),
   pass() { if (!S.sure) { S.sure = true; return render(); } act({ k: 'pass' }); },
   play() { if (S.c && !S.c.issue) act({ k: 'play', t: S.draft.map(t => ({ r: t.r, i: t.i, as: t.as })) }); },
-  again() { const d = S.G.opt.daily, r = S.role; go('home'); if (!d) go(r === 'local' ? 'setup' : 'near'); },
+  again() { const o = S.G.opt, r = S.role; go('home'); if (o.town) return go('journey'); if (o.kind === 'boss') return startBoss(o.bossId); if (o.kind === 'ghost') return $('ghostB').click(); if (!o.daily) go(r === 'local' ? 'setup' : 'near'); },
+  coach: () => openCoach(S.G), film: () => openFilm(S.G),
+  local() { pop(`<h2>Local words</h2><p>Each one you play earns ${E.LOCAL} extra points.</p><div class="found">${S.G.opt.local.map(w => `<span style="color:var(--ink)">${esc(w.toLowerCase())}</span>`).join('')}</div><button class="main" data-shut>Back to game</button>`); },
+  guess() { pop(`<h2>What is the hidden theme?</h2><p class="note">You get one guess. If you are right, you earn ${E.GUESS} points.</p><div class="grid2">${Object.entries(Wordlore.THEMES).map(([k, v]) => `<button data-t="${k}">${v[0]}</button>`).join('')}</div><button data-shut>Not yet</button>`, d => { if (d.t) { unpop(); act({ k: 'guess', t: d.t }); } }); },
   replay: () => window.openReplay(S.G), share: () => window.shareCard(S.G),
   showbest() { const G = S.G; G.board = G.board.map((t, i) => t && S.G.last.includes(i) ? null : t); G.top.put.forEach(t => G.board[t.i] = { l: t.l, v: G.val[t.l], g: 3 }); G.last = G.top.put.map(t => t.i); S.fx = 'pop'; render(); S.fx = null; },
   log() { const G = S.G; pop(`<h2>Moves</h2><ul class="log">${[...G.log].reverse().map(l => `<li><span>${esc(l.n)}: ${esc(l.t)}</span><b>${l.p || ''}</b></li>`).join('') || '<li class="note">No moves yet</li>'}</ul><p class="note">${plural(G.bag.length || G.bagN || 0, 'tile')} left in the bag</p><button class="main" data-shut>Back to game</button>`); },
@@ -245,17 +255,21 @@ $('hand').onclick = e => {
   const b = e.target.closest('button'); if (!b || moved || b.disabled) return; const d = b.dataset;
   if (d.w) return openDict(d.w); if (d.a) { if (d.a !== 'pass') S.sure = false; S.msg = ''; return doing[d.a](); } if (d.r == null || !mine()) return;
   const r = +d.r; S.sure = false; S.msg = '';
-  if (S.mode === 'steal') return act({ k: 'power', p: 'steal', to: S.to, r });
+  if (S.mode === 'steal') { const q = b.getBoundingClientRect(); b.style.visibility = 'hidden'; return throwTile(r, q.left + q.width / 2, q.top); }
   if (S.swap) S.swap.has(r) ? S.swap.delete(r) : S.swap.size < (S.G.bag.length || S.G.bagN) && S.swap.add(r); else { S.sel = S.sel === r ? -1 : r; feel.lift(); } render();
 };
 $('board').onclick = e => {
   const b = e.target.closest('button'); if (!b || moved) return; const i = +b.dataset.i;
+  if (S.table && !mine()) { Net.send(S.role === 'host' ? Object.values(S.eps)[0] : S.up, { t: 'cell', i }); return; }
   if (mine() && S.mode === 'freeze') return act({ k: 'power', p: 'freeze', i });
-  if ((S.sel < 0 || !mine()) && !b.dataset.d) { const n = e.timeStamp; if (n - tapped < 320) { tapped = 0; return zoomAt(z > 1 ? 1 : 2, e.clientX, e.clientY); } tapped = n; }
-  if (!mine() || S.swap || S.mode) return;
-  if (b.dataset.d) { S.draft = S.draft.filter(t => t.i !== i); feel.lift(); return render(); }
-  if (S.sel >= 0) place(S.sel, i);
+  if ((S.sel < 0 || !mine()) && !b.dataset.d && !S.table) { const n = e.timeStamp; if (n - tapped < 320) { tapped = 0; return zoomAt(z > 1 ? 1 : 2, e.clientX, e.clientY); } tapped = n; }
+  boardTap(i);
 };
+function boardTap(i) {
+  if (!mine() || S.swap || S.mode) return;
+  if (S.draft.some(t => t.i === i)) { S.draft = S.draft.filter(t => t.i !== i); feel.lift(); return render(); }
+  if (S.sel >= 0) place(S.sel, i);
+}
 function place(r, i) {
   const G = S.G, old = S.draft.find(t => t.r === r); S.msg = ''; S.sure = false;
   if (G.board[i] || G.bon[i] === '#' || S.draft.some(t => t.i === i && t.r !== r)) return render();
@@ -269,7 +283,7 @@ $('letters').onclick = e => { if (e.target.tagName !== 'BUTTON' || !S.ask) retur
 let drag = null, moved = false;
 document.addEventListener('pointerdown', e => {
   if (!e.isPrimary) return; moved = false; const b = e.target.closest && e.target.closest('#rack button,#board .draft');
-  if (!b || page !== 'game' || !mine() || S.swap || S.mode || e.button) return;
+  if (!b || page !== 'game' || !mine() || S.swap || S.mode && S.mode !== 'steal' || e.button) return;
   const r = b.dataset.r != null ? +b.dataset.r : S.draft.find(t => t.i === +b.dataset.i).r; drag = { r, b, x: e.clientX, y: e.clientY, id: e.pointerId, up: e.pointerType === 'mouse' ? 0 : 46 };
 });
 document.addEventListener('pointermove', e => {
@@ -280,6 +294,7 @@ document.addEventListener('pointermove', e => {
 });
 function drop(e) {
   if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; if (!d.g) return; d.g.remove(); setTimeout(() => moved = false, 60);
+  if (S && S.mode === 'steal') { if (e.type !== 'pointercancel' && d.y - e.clientY > 90) return throwTile(d.r, e.clientX, e.clientY - d.up); return render(); }
   if (!S || !mine()) return S && render(); if (e.type === 'pointercancel') return render(); if (d.to) return place(d.r, +d.to.dataset.i);
   const q = document.elementFromPoint(e.clientX, e.clientY), o = q && q.closest('#rack button'); S.draft = S.draft.filter(t => t.r !== d.r); S.sel = -1;
   if (o) { const to = +o.dataset.r, a = S.order.indexOf(d.r), b = S.order.indexOf(to); S.order.splice(a, 1); S.order.splice(b, 0, d.r); } render();
@@ -289,18 +304,19 @@ document.addEventListener('pointerup', drop); document.addEventListener('pointer
 /* ---------- board zoom: only the board moves ---------- */
 let z = 1, tx = 0, ty = 0, tapped = 0; const fingers = new Map;
 function look() {
+  if (window.tableView && tableView()) return;
   const f = $('field'), b = $('board'), mx = Math.max(0, (b.offsetWidth * z - f.clientWidth) / 2), my = Math.max(0, (b.offsetHeight * z - f.clientHeight) / 2);
   tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty)); b.style.transform = z === 1 ? '' : `translate(${tx}px,${ty}px) scale(${z})`; $('zoomB').setAttribute('aria-label', z > 1 ? 'Show whole board' : 'Zoom board');
   $('zoomB').innerHTML = `<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.8 10.5h5.4${z > 1 ? '' : 'M10.5 7.8v5.4'}"/></svg>`;
 }
 function fit() { z = 1; tx = ty = 0; look(); }
-function zoomAt(n, x, y) { const r = $('field').getBoundingClientRect(), fx = x - r.left - r.width / 2, fy = y - r.top - r.height / 2; n = Math.max(1, Math.min(3, n)); tx = fx - (fx - tx) * n / z; ty = fy - (fy - ty) * n / z; z = n; look(); }
+function zoomAt(n, x, y) { if (S && S.table) return; const r = $('field').getBoundingClientRect(), fx = x - r.left - r.width / 2, fy = y - r.top - r.height / 2; n = Math.max(1, Math.min(3, n)); tx = fx - (fx - tx) * n / z; ty = fy - (fy - ty) * n / z; z = n; look(); }
 $('zoomB').onclick = () => { const r = $('field').getBoundingClientRect(); zoomAt(z > 1 ? 1 : 2, r.left + r.width / 2, r.top + r.height / 2); };
 $('field').addEventListener('wheel', e => { e.preventDefault(); zoomAt(z * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
 $('field').addEventListener('pointerdown', e => { if (drag && drag.g) return; if (e.isPrimary) fingers.clear(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.size > 1) { drag = null; moved = true; } });
 document.addEventListener('pointermove', e => {
   const p = fingers.get(e.pointerId); if (!p || drag) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
-  if (fingers.size === 1) { if (z === 1 || !moved && Math.hypot(dx, dy) < 7) return; moved = true; tx += dx; ty += dy; look(); }
+  if (fingers.size === 1) { if (z === 1 || S && S.table || !moved && Math.hypot(dx, dy) < 7) return; moved = true; tx += dx; ty += dy; look(); }
   else { const o = [...fingers].find(([k]) => k !== e.pointerId)[1], a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(e.clientX - o.x, e.clientY - o.y); tx += dx / 2; ty += dy / 2; zoomAt(z * b / (a || 1), (e.clientX + o.x) / 2, (e.clientY + o.y) / 2); }
   p.x = e.clientX; p.y = e.clientY;
 });
@@ -312,9 +328,9 @@ addEventListener('resize', () => { if (page === 'game') { look(); clock(); } });
 let tick = 0;
 function clock() {
   const G = S && S.G, on = G && G.opt.blitz && G.phase === 'play' && !G.players[G.turn].bot && !S.away.has(G.turn) && !S.lost && page === 'game', d = $('drain'); d.toggleAttribute('hidden', !on); clearInterval(tick); if (!on) return;
-  const k = G.gid + G.turnNo; if (S.ck !== k) { S.ck = k; S.till = Date.now() + 60000; }
+  const k = G.gid + G.turnNo; if (S.ck !== k) { S.ck = k; S.till = Date.now() + (G.opt.secs || 60) * 1000; }
   const f = $('field'), r = d.firstElementChild; r.setAttribute('width', f.clientWidth - 6); r.setAttribute('height', f.clientHeight - 6); const s = S;
-  const go1 = () => { if (S !== s || page !== 'game') return clearInterval(tick); const left = S.till - Date.now(); r.setAttribute('stroke-dashoffset', 100 - Math.max(0, left) / 600); r.setAttribute('stroke', left < 10000 ? '#d9637c' : 'var(--line)');
+  const go1 = () => { if (S !== s || page !== 'game') return clearInterval(tick); const left = S.till - Date.now(); r.setAttribute('stroke-dashoffset', 100 - Math.max(0, left) / (G.opt.secs || 60) / 10); r.setAttribute('stroke', left < 10000 ? '#d9637c' : 'var(--line)');
     if (left <= 0 && boss() && (S.eps[G.turn] && G.turn !== S.seat ? left < -2500 : true)) { clearInterval(tick); unpop(); if ($('blank').open) $('blank').close(); act({ k: 'timeout' }); } }; go1(); tick = setInterval(go1, 200);
 }
 
@@ -323,8 +339,8 @@ function leave() {
   const r = S.role; pop(`<h2>Leave this game?</h2><p>${r === 'host' ? 'The other phones wait for you. Your game is saved here, or one of them can carry on without you.' : r === 'client' ? 'You can come back with Continue game.' : 'It is saved, so you can continue later.'}</p><button class="main" data-stay="1">Keep playing</button><button data-out="1">Leave</button>`, d => { unpop(); if (d.out) go('home'); });
 }
 $('menuB').onclick = () => {
-  const G = S.G; pop(`<h2>Game menu</h2><p class="note">${LANGS[G.opt.lang]}${G.opt.lang === 'mix' ? ' languages' : ''}, ${{ solo: 'each for themselves', teams: 'two teams', coop: 'together' }[G.opt.mode]}, ${G.opt.check === 'live' ? 'live check' : 'challenge'}</p><button data-m="log">Moves and tiles left</button><button data-m="set">Colours and sound</button><button data-m="rules">Short rules</button><button data-m="out">Leave game</button><button class="main" data-shut>Back to game</button>`,
-    d => { if (d.m === 'log') doing.log(); if (d.m === 'set') settings(); if (d.m === 'out') leave(); if (d.m === 'rules') pop(`<h2>Short rules</h2><ul style="display:grid;gap:8px"><li>Place tiles in one line, joined to a word on the board.</li><li>Every new word must be in the dictionary.</li><li>2L and 3L multiply a letter. 2W and 3W multiply the whole word. Each counts once.</li><li>All seven tiles in one turn: ${E.FULL_RACK} extra points.</li><li>A blank can be any letter but scores nothing.</li><li>The game ends when a player runs out of tiles and the bag is empty, or when everyone keeps skipping.</li></ul><button class="main" data-shut>Back to game</button>`); });
+  const G = S.G; pop(`<h2>Game menu</h2><p class="note">${LANGS[G.opt.lang]}${G.opt.lang === 'mix' ? ' languages' : ''}, ${{ solo: 'each for themselves', teams: 'two teams', coop: 'together' }[G.opt.mode]}, ${G.opt.check === 'live' ? 'live check' : 'challenge'}</p><button data-m="log">Moves and tiles left</button>${canTable() || S.table ? `<button data-m="table">${S.table ? 'Stop sharing one table' : 'Make one big table'}</button>` : ''}<button data-m="set">Colours and sound</button><button data-m="rules">Short rules</button><button data-m="out">Leave game</button><button class="main" data-shut>Back to game</button>`,
+    d => { if (d.m === 'log') doing.log(); if (d.m === 'set') settings(); if (d.m === 'table') { unpop(); tableMenu(); } if (d.m === 'out') leave(); if (d.m === 'rules') pop(`<h2>Short rules</h2><ul style="display:grid;gap:8px"><li>Place tiles in one line, joined to a word on the board.</li><li>Every new word must be in the dictionary.</li><li>2L and 3L multiply a letter. 2W and 3W multiply the whole word. Each counts once.</li><li>All seven tiles in one turn: ${E.FULL_RACK} extra points.</li><li>A blank can be any letter but scores nothing.</li><li>The game ends when a player runs out of tiles and the bag is empty, or when everyone keeps skipping.</li></ul><button class="main" data-shut>Back to game</button>`); });
 };
 
 /* ---------- phone to phone ---------- */
@@ -359,24 +375,26 @@ Object.assign(Net.on, {
     pop(`<h2>${joining ? 'Join ' + esc(x.name) + '?' : esc(x.name) + ' wants to join'}</h2><p>Check that both phones show this number:</p><p class="code">${esc(code)}</p><div class="two"><button data-n="1">No</button><button class="main" data-y="1">${joining ? 'Yes, join' : 'Yes, let in'}</button></div>`, d => { unpop(); if (d.y) Net.accept(ep); else { Net.reject(ep); if (joining) { joining.note = ''; drawFound(); } } });
   },
   on(ep) {
-    if (joining || S && S.lost) { if (joining) { joining.up = ep; joining.host = (seen[ep] || {}).name || 'Host'; } else { S.up = ep; } Net.quiet(); Net.send(ep, { t: 'hello', id: me.id, name: (me.name || 'Player').trim().slice(0, 14) }); }
+    if (joining || S && S.lost) { if (joining) { joining.up = ep; joining.host = (seen[ep] || {}).name || 'Host'; } else { S.up = ep; } Net.quiet(); Net.send(ep, { t: 'hello', ver: 2, id: me.id, name: (me.name || 'Player').trim().slice(0, 14) }); }
   },
   no(ep) { unpop(); if (joining) { joining.note = 'That did not connect. Try again.'; drawFound(); } if (S) S.asked = false; },
   off(ep) {
     unpop(); if (lobby) { lobby.players = lobby.players.filter(p => p.ep !== ep); return drawSetup(); }
     if (joining && !S) { joining = {}; joining.note = 'The connection dropped. Looking again.'; Net.find(me.name.trim(), '', me.id); return drawFound(); }
-    if (!S) return; if (S.role === 'client') { if (ep !== S.up || S.G.phase === 'over') return; S.lost = true; S.asked = false; Net.find(me.name || 'Player', S.G.gid, me.id); return render(); }
-    for (const s in S.eps) if (S.eps[s] === ep) { delete S.eps[s]; S.away.add(+s); } if (S.G.phase !== 'over') render();
+    if (!S) return; if (S.role === 'client') { if (ep !== S.up || S.G.phase === 'over') return; S.lost = true; S.table = ''; fit(); S.asked = false; Net.find(me.name || 'Player', S.G.gid, me.id); return render(); }
+    for (const s in S.eps) if (S.eps[s] === ep) { delete S.eps[s]; S.away.add(+s); S.table = ''; fit(); } if (S.G.phase !== 'over') render();
   },
   error(ep, text) { if (page === 'near' || !lobby && !S) { $('nearB').hidden = false; joining = null; $('nearL').innerHTML = `<p class="v poor">${esc(text)}</p>`; } else if (lobby) { lobby.note = text; drawSetup(); } else if (S) { S.netmsg = text; render(); } },
   msg(ep, m) {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') {
+      if (m.ver !== 2) { tell('Different versions', 'Install the same version of Wordlay on both phones, then try again.'); return Net.drop(ep); }
       const id = String(m.id || ''), name = String(m.name || 'Player').slice(0, 14);
       if (S && S.role === 'host') { const s = S.G.players.findIndex(p => p.id && p.id === id); if (s < 0 || s === S.seat) return Net.drop(ep); S.eps[s] = ep; S.away.delete(s); if (S.sub && S.sub.has(s)) { S.sub.delete(s); S.G.players[s].bot = ''; } changed(true); return; }
       if (lobby) { if (lobby.players.length > 3 || lobby.players.some(p => p.id === id)) return Net.drop(ep); lobby.players.push({ id, name, ep }); feel.tap(); drawSetup(); } return;
     }
     if (m.t === 'act' && S && S.role === 'host') { const s = +Object.keys(S.eps).find(k => S.eps[k] === ep); if (s >= 0 && m.a && m.a.k !== 'bot' && m.a.k !== 'timeout') act(m.a, s); return; }
+    if (['league', 'table', 'cell', 'draft'].includes(m.t)) return netMore(ep, m);
     if (m.t === 'lobby' && joining) { joining.room = m; joining.host = m.host; return drawFound(); }
     if (m.t === 'err' && S) { S.msg = String(m.m); feel.no(); return render(); }
     if (m.t === 'state' && sound(m.g) && m.g.players[m.seat]) { if (S && S.role === 'client') { S.G = m.g; S.seat = m.seat; S.bk = m.bk; S.lost = false; S.asked = false; changed(); } else if (joining) { const up = joining.up; joining = null; begin(m.g, 'client', m.seat, null); S.up = up; S.bk = m.bk; } }
@@ -420,6 +438,7 @@ function search() {
   const g = D.lg(w), ok = g & B && !(G && G.opt.kids && D.crude.has(w)), st = [...new Set([1, 2].filter(b => b & B).flatMap(b => starts(D.lists[b === 1 ? 'en' : 'af'], w, B === 3 ? 6 : 12)))], soon = w.length < 2 || st.length;
   let h = `<p class="v ${ok ? 'good' : soon ? '' : 'poor'}">${ok ? `✓ ${w} is valid in ${g === 3 && B === 3 ? 'English and Afrikaans' : g & B & 1 ? 'English' : 'Afrikaans'}` : soon ? w + ' is not a word yet, keep typing' : `✕ ${w} is not in the dictionary`}</p>`;
   if (ok) for (const [b, l] of [[1, 'en'], [2, 'af']]) if (g & B & b) { const m = meaning(l, w); h += m.length ? `<div>${B === 3 && g === 3 || m[0].w !== w ? `<h3>${B === 3 && g === 3 ? LANGS[l] : ''}${m[0].w !== w ? ' from ' + m[0].w : ''}</h3>` : ''}<ul>${m.map(x => `<li><span class="note">${x.k}</span> ${esc(x.m)}</li>`).join('')}</ul></div>` : notes[l] === 'wait' ? '<p class="note">Loading meanings</p>' : `<p><span class="note">No ${LANGS[l]} meaning stored.</span> <a href="https://en.wiktionary.org/wiki/${w}" target="_blank" rel="noopener">Look online</a></p>`; }
+  if (ok && Wordlore.STORIES[w]) h += `<div class="v" style="background:var(--on);font-weight:500"><strong>Word story</strong><br>${esc(Wordlore.STORIES[w])}</div>`;
   if (!ok && w.length > 1) h += chipsOf('Did you mean', spell(w, B)); f.innerHTML = h + chipsOf('Words starting with ' + w, st); f.scrollTop = 0;
 }
 function openDict(w = '') { $('look').value = w.toLowerCase(); search(); $('words2').showModal(); w ? $('words2').querySelector('.main').focus() : $('look').focus(); meanings('en'); meanings('af'); }

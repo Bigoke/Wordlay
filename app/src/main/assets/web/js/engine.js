@@ -2,7 +2,7 @@
    No screen code here. It runs on the page and inside a worker. */
 (function (root) {
 'use strict';
-const A = 97, ALL = (1 << 26) - 1, FULL_RACK = 35, BRIDGE = 10;
+const A = 97, ALL = (1 << 26) - 1, FULL_RACK = 35, BRIDGE = 10, LOCAL = 15, THEME = 5, GUESS = 20;
 const LANG = { en: 1, af: 2, mix: 3 };
 const TILES = {
   en: 'A5:1 B1:4 C1:3 D3:2 E8:1 F1:4 G2:3 H2:3 I5:1 J1:8 K1:5 L3:2 M2:3 N4:1 O5:1 P1:3 Q1:9 R4:1 S3:1 T4:1 U3:2 V1:5 W1:4 X1:8 Y1:3 Z1:9 _2:0',
@@ -109,17 +109,19 @@ function check(G, put, D) {
     if (board.every(x => !x)) issue = !at.has(G.start) ? 'The first word must cover the star' : pos.length < 2 ? 'The first word needs at least two letters' : '';
     else if (!runs.some(r => r.some(i => board[i]))) issue = 'Connect to a word on the board';
   }
-  let bridge = false;
+  let bridge = false; const local = [];
   const words = runs.map(r => {
     let sum = 0, mul = 1;
     for (const i of r) { const t = get(i), b = t.fresh ? bon[i] : ''; sum += t.v * (b === 'd' ? 2 : b === 't' ? 3 : 1); mul *= b === 'D' ? 2 : b === 'T' ? 3 : 1; }
     const w = r.map(i => get(i).l).join(''), g = D.ok(G.opt, w.toLowerCase());
     if (G.opt.lang === 'mix' && (g === 1 || g === 2) && r.some(i => board[i] && board[i].g && !(board[i].g & g))) bridge = true;
+    if (g && G.opt.local && G.opt.local.includes(w)) local.push(w);
     return { w, pts: sum * mul, cells: r, good: !!g, g };
   });
   const all = put.length === 7; let pts = words.reduce((a, x) => a + x.pts, 0) + (all ? FULL_RACK : 0) + (bridge ? BRIDGE : 0);
   if (G.dbl) pts *= 2;
-  return { issue, words, pts, all, bridge, dbl: !!G.dbl, bad: words.filter(x => !x.good) };
+  pts += local.length * LOCAL;
+  return { issue, words, pts, all, bridge, local, dbl: !!G.dbl, bad: words.filter(x => !x.good) };
 }
 
 /* ---------- finding moves ---------- */
@@ -167,7 +169,7 @@ function moves(G, rack, T, D, keep = 200) {
     }
   }
   out.sort((x, y) => y.pts - x.pts); out = out.slice(0, keep);
-  if (opt.lang === 'mix' || G.dbl) { out.slice(0, 40).forEach(m => m.pts = check(G, m.put, D).pts); out.sort((x, y) => y.pts - x.pts); }
+  if (opt.lang === 'mix' || G.dbl || opt.local) { out.slice(0, 40).forEach(m => m.pts = check(G, m.put, D).pts); out.sort((x, y) => y.pts - x.pts); }
   return out;
 }
 const wordsOf = (G, put, D) => check(G, put, D).words;
@@ -177,16 +179,16 @@ function best(G, rack, D, level = 'hard') { const m = moves(G, rack, D.trie(G.op
 function newGame(opt, players, seed = Math.random()) {
   const L = layout(opt.kids ? 'kids' : opt.shape, seed), t = tiles(opt.lang, opt.kids), r = rng('bag' + seed);
   const G = { v: 2, gid: opt.gid || Math.random().toString(36).slice(2, 8), opt, ...L, val: t.val, bag: shuffle(t.set, r), board: Array(L.n * L.n).fill(null),
-    players: players.map(p => ({ id: p.id || '', name: p.name, bot: p.bot || '', score: 0, rack: [], power: !!opt.powers })),
-    turn: 0, turnNo: 0, phase: 'hand', log: [], last: [], idle: 0, undo: null, ending: false, dbl: false, frozen: null, hist: [], note: '',
-    target: opt.mode === 'coop' ? Math.round((opt.kids ? 130 : L.n > 11 ? 330 : 280) + 25 * (players.length - 1)) : 0 };
+    players: players.map(p => ({ id: p.id || '', name: p.name, bot: p.bot || '', boss: p.boss || '', score: 0, rack: [], power: !!opt.powers })),
+    turn: 0, turnNo: 0, phase: 'hand', log: [], last: [], idle: 0, undo: null, ending: false, dbl: false, frozen: null, hist: [], note: '', seed, tricked: -1, theme: opt.theme ? Object.keys(root.Wordlore.themes)[rng('theme' + seed)() * Object.keys(root.Wordlore.themes).length | 0] : '',
+    target: opt.target ? opt.target : opt.mode === 'coop' ? Math.round((opt.kids ? 130 : L.n > 11 ? 330 : 280) + 25 * (players.length - 1)) : 0 };
   G.players.forEach(p => draw(G, p)); return G;
 }
 const draw = (G, p) => { while (p.rack.length < 7 && G.bag.length) p.rack.push(G.bag.pop()); };
 const team = (G, s) => G.opt.mode === 'teams' ? s % 2 : s;
 const total = (G, t) => G.players.reduce((a, p, s) => a + (team(G, s) === t ? p.score : 0), 0);
 const sum = G => G.players.reduce((a, p) => a + p.score, 0);
-function next(G) { G.turn = (G.turn + 1) % G.players.length; G.turnNo++; G.phase = 'hand'; G.dbl = false; }
+function next(G) { G.turn = (G.turn + 1) % G.players.length; G.turnNo++; G.phase = 'hand'; G.dbl = false; if (G.opt.turns && G.turnNo >= G.opt.turns * G.players.length) finish(G); }
 const log = (G, s, t, p = 0, k = '', w = []) => G.log.push({ s, n: G.players[s].name, t, p, k, w });
 function skip(G, t) { log(G, G.turn, t); G.idle++; G.undo = null; G.last = []; G.idle >= Math.max(4, G.players.length * 2) ? finish(G) : next(G); }
 function finish(G) {
@@ -221,15 +223,26 @@ function act(G, s, a, D) {
     keep(G, s, [], null); const back = r.map(i => p.rack[i]); p.rack = p.rack.filter((_, i) => !r.includes(i)); draw(G, p); G.bag.push(...back); shuffle(G.bag);
     skip(G, 'swapped ' + r.length + (r.length > 1 ? ' tiles' : ' tile')); return '';
   }
+  if (a.k === 'guess') {
+    if (!G.theme || p.guessed) return 'You have already guessed'; p.guessed = true; const hit = a.t === G.theme;
+    if (hit) p.score += GUESS; log(G, s, hit ? 'guessed the hidden theme, ' + root.Wordlore.THEMES[G.theme][0].toLowerCase() + ', +' + GUESS : 'guessed the wrong theme', 0, hit ? 'guessed' : 'missed'); return '';
+  }
+  if (a.k === 'trick') {
+    if (!p.boss || G.tricked === G.turnNo) return 'Not now'; G.tricked = G.turnNo; const q = G.players[(s + 1) % G.players.length];
+    if (a.p === 'steal' && q.rack.length && p.rack.length) { const v = l => l === '_' ? 7 : G.val[l], hi = q.rack.reduce((b, l, i) => v(l) > v(q.rack[b]) ? i : b, 0), lo = p.rack.reduce((b, l, i) => v(l) < v(p.rack[b]) ? i : b, 0); const got = q.rack[hi]; q.rack[hi] = p.rack[lo]; p.rack[lo] = got; log(G, s, 'snatched your ' + (got === '_' ? 'blank' : got), 0, 'steal'); }
+    else if (a.p === 'freeze' && a.i >= 0 && !G.board[a.i]) { G.frozen = { i: a.i, until: G.turnNo + G.players.length }; log(G, s, 'froze a square', 0, 'freeze'); }
+    else if (a.p === 'double') { G.dbl = true; log(G, s, 'doubled the turn', 0, 'power'); } return '';
+  }
   if (a.k === 'power') {
+    let thrown = null;
     if (!p.power) return 'You have used your power tile';
     if (a.p === 'double') G.dbl = true;
     else if (a.p === 'freeze') { if (G.board[a.i] || G.bon[a.i] === '#' || a.i === G.start && G.board.every(x => !x)) return 'Choose an empty square, but not the opening star'; G.frozen = { i: a.i, until: G.turnNo + G.players.length }; }
     else if (a.p === 'steal') {
       const q = G.players[a.to]; if (!q || team(G, a.to) === team(G, s) || !q.rack.length || !p.rack[a.r]) return 'Choose another player';
-      const j = Math.random() * q.rack.length | 0; [p.rack[a.r], q.rack[j]] = [q.rack[j], p.rack[a.r]];
+      const j = Math.random() * q.rack.length | 0; thrown = { to: a.to, l: p.rack[a.r] }; [p.rack[a.r], q.rack[j]] = [q.rack[j], p.rack[a.r]];
     } else return 'Unknown power';
-    p.power = false; log(G, s, a.p === 'double' ? 'doubled this turn' : a.p === 'freeze' ? 'froze a square' : 'swapped a letter with ' + G.players[a.to].name, 0, 'power'); return '';
+    p.power = false; log(G, s, a.p === 'double' ? 'doubled this turn' : a.p === 'freeze' ? 'froze a square' : 'threw a letter to ' + G.players[a.to].name, 0, 'power'); if (thrown) G.log[G.log.length - 1].th = thrown; return '';
   }
   if (a.k === 'play') {
     const seen = new Set, put = [];
@@ -240,10 +253,11 @@ function act(G, s, a, D) {
     keep(G, s, put, c);
     for (const t of put) { const w = c.words.find(x => x.cells.includes(t.i)); G.board[t.i] = { l: t.l, v: t.b ? 0 : G.val[t.l], g: w ? w.g : 0, s }; }
     p.rack = p.rack.filter((_, i) => !seen.has(i)); p.score += c.pts; draw(G, p); G.last = put.map(t => t.i); G.idle = 0; G.note = '';
-    log(G, s, c.words.map(x => x.w).join(', ') + (c.bridge ? ', language bridge' : '') + (c.dbl ? ', doubled' : ''), c.pts, c.bridge ? 'bridge' : 'play', c.words.map(x => ({ w: x.w, p: x.pts, g: x.g })));
+    const fits = G.theme ? c.words.filter(x => x.good && root.Wordlore.themes[G.theme].has(x.w.toLowerCase())).length : 0; p.score += fits * THEME;
+    log(G, s, c.words.map(x => x.w).join(', ') + (c.bridge ? ', language bridge' : '') + (c.dbl ? ', doubled' : '') + (c.local.length ? ', local word' : '') + (fits ? ', fits the hidden theme' : ''), c.pts + fits * THEME, c.bridge ? 'bridge' : 'play', c.words.map(x => ({ w: x.w, p: x.pts, g: x.g })));
     G.undo = before ? { before, by: s, bad: c.bad.map(x => x.w) } : null;
     if (G.opt.daily) { G.phase = 'over'; G.won = []; return ''; }
-    if (G.target && sum(G) >= G.target && !G.undo) { finish(G); return ''; }
+    if (G.target && !G.opt.full && sum(G) >= G.target && !G.undo) { finish(G); return ''; }
     if (!p.rack.length) { if (!G.undo) { finish(G); return ''; } G.ending = true; }
     next(G); return '';
   }
@@ -254,12 +268,18 @@ const keep = (G, s, put, c) => { const f = frozenAt(G); G.hist.push({ s, rack: [
 function view(G, seat) {
   const o = G.phase === 'over', V = JSON.parse(JSON.stringify(G)); V.bagN = G.bag.length; V.bag = [];
   if (!o) { V.players.forEach((p, i) => { p.n = p.rack.length; if (i !== seat) p.rack = p.rack.map(() => '?'); }); V.hist = []; }
+  if (!o && V.theme) V.theme = 'secret'; V.log.forEach(l => { if (l.th && l.th.to !== seat && l.s !== seat) delete l.th.l; });
   if (V.undo) V.undo = { by: V.undo.by }; return V;
 }
 /* ---------- computer players ---------- */
 function bot(G, D) {
   const s = G.turn, p = G.players[s], lv = p.bot;
   if (G.phase === 'hand') return G.undo && G.undo.bad.length && Math.random() < { easy: .35, medium: .75, hard: 1 }[lv] ? { k: 'challenge' } : { k: 'ready' };
+  if (p.boss && G.tricked !== G.turnNo) {
+    const own = G.turnNo / G.players.length | 0, q = G.players[(s + 1) % G.players.length], k = { hyena: own % 3 === 1 ? 'steal' : '', tortoise: own % 2 === 1 ? 'freeze' : '', leopard: [own % 5 === 4 ? 'double' : '', 'steal', 'freeze'][own % 3] }[p.boss];
+    if (k === 'steal') return { k: 'trick', p: k }; if (k === 'double') return { k: 'trick', p: k };
+    if (k === 'freeze') { const b = best(G, q.rack, D, 'medium'); if (b) { const t = b.put.find(x => 'DT'.includes(G.bon[x.i])) || b.put[0]; if (!(t.i === G.start && G.board.every(x => !x))) return { k: 'trick', p: k, i: t.i }; } }
+  }
   let m = moves(G, p.rack, D.trie(G.opt, lv), D);
   if (!m.length && lv !== 'hard') m = moves(G, p.rack, D.trie(G.opt, 'hard'), D).slice(-5);
   if (!m.length) return G.bag.length >= 3 ? { k: 'swap', r: p.rack.map((_, i) => i).slice(0, Math.min(5, G.bag.length)) } : { k: 'pass' };
@@ -289,7 +309,7 @@ function replay(G, D) { // the best play that was possible at each turn
   }
   return out;
 }
-root.Engine = { rng, shuffle, layout, tiles, makeDict, check, moves, best, newGame, act, view, bot, daily, replay, team, total, sum, frozenAt, FULL_RACK, BRIDGE };
+root.Engine = { rng, shuffle, layout, tiles, makeDict, check, moves, best, newGame, act, view, bot, daily, replay, team, total, sum, frozenAt, FULL_RACK, BRIDGE, LOCAL, THEME, GUESS };
 if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) {
   let D; root.onmessage = e => { const { id, fn, a } = e.data; let r = null, err = '';
     try { if (fn === 'dict') D = makeDict(a[0]); else r = root.Engine[fn](...a, D); } catch (x) { err = String(x); } root.postMessage({ id, r, err }); };

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Wordlay word game</title>
-<meta name="claude:search" content="A pastel turn-based crossword tile game for one to four players, in English, Afrikaans or both at once. People drag letter tiles onto a board that zooms on its own, play computer opponents, a daily puzzle, teams or co-op, and learn through a step-by-step rules guide. It has word meanings, best-move replay, a word collection, badges and statistics. Also known as a Scrabble-style word board game.">
+<meta name="claude:search" content="A pastel turn-based crossword tile game for one to four players, in English, Afrikaans or both at once. People drag letter tiles onto a board that zooms on its own, play computer opponents, a daily puzzle, teams or co-op, and learn through a step-by-step rules guide. Some words set off effects on the board. It has a journey through South African towns, boss battles, a ghost match, a family league, game films, word meanings, best-move replay, a word collection, badges and statistics. Also known as a Scrabble-style word board game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="app.css">
 </head><body>
@@ -12,6 +12,8 @@
   <button class="big main" data-go="setup" id="playB"><svg width="30" height="30"><use href="#i-play"/></svg><span>Play on this phone<small>Friends, family or the computer</small></span></button>
   <button class="big" data-go="near"><svg width="30" height="30"><use href="#i-near"/></svg><span>Play phone to phone<small>2 to 4 phones nearby, no internet needed</small></span></button>
   <button class="big" id="dayB"><svg width="30" height="30"><use href="#i-day"/></svg><span>Daily puzzle<small id="daynote">One board, one chance</small></span></button>
+  <button class="big" data-go="journey"><svg width="30" height="30"><use href="#i-road"/></svg><span>Journey north<small>14 towns from Cape Point to Musina</small></span></button>
+  <div class="grid3"><button id="bossB">Boss battles</button><button id="ghostB">Ghost match</button><button data-go="league">Family league</button></div>
   <div class="grid2"><button data-go="rules">How to play</button><button data-go="stats">My stats</button><button id="dictH">Dictionary</button><button id="setB">Settings</button></div>
   <p class="note" id="dict" role="status">Loading dictionaries</p>
   <div class="studio"><svg viewBox="0 0 108 108" aria-hidden="true"><use href="#i-studio"/></svg><span>Developed by Houtenhuiz Development Studio</span></div>
@@ -47,6 +49,9 @@
 <section id="stats" hidden><div class="page" id="statsP"></div></section>
 <section id="replay" hidden><div class="page" id="replayP"></div></section>
 
+<section id="journey" hidden><div class="page" id="journeyP"></div></section>
+<section id="league" hidden><div class="page" id="leagueP"></div></section>
+
 <dialog id="blank"><h2>Choose a letter for the blank</h2><div id="letters"></div></dialog>
 <dialog id="words2"><h2>Dictionary</h2><input id="look" type="search" placeholder="Type a word" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search the dictionary"><div id="found" aria-live="polite"></div><button class="main" data-shut>Close</button></dialog>
 <dialog id="pop"></dialog>
@@ -59,7 +64,8 @@
 <g id="i-book" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round"><path d="M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13"/></g>
 <g id="i-play" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linejoin="round"><rect x="3" y="3" width="11" height="11" rx="3"/><rect x="16" y="3" width="11" height="11" rx="3"/><rect x="3" y="16" width="11" height="11" rx="3"/></g>
 <g id="i-near" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="9" height="17" rx="2.500"/><rect x="19" y="7" width="9" height="17" rx="2.500"/><path d="M13.500 12.500q1.500-1.500 3 0M12.500 8.500q2.500-2.500 5 0"/></g>
+<g id="i-road" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 27Q3 21 12 18T21 11Q24 6 18 4"/><path d="M17 1l5 3-5 3"/><circle cx="9" cy="27" r="1.500"/></g>
 <g id="i-day" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="24" height="21" rx="4"/><path d="M3 12h24M10 2.500v5M20 2.500v5M15 15.500v6M12 18.500h6"/></g>
 </g></defs></svg>
-<script src="js/engine.js"></script><script src="js/net.js"></script><script src="js/app.js"></script><script src="js/extras.js"></script>
+<script src="js/data.js"></script><script src="js/engine.js"></script><script src="js/net.js"></script><script src="js/app.js"></script><script src="js/live.js"></script><script src="js/world.js"></script><script src="js/mp4-muxer.js"></script><script src="js/extras.js"></script>
 </body></html>

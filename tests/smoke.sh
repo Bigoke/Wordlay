@@ -31,6 +31,7 @@ sleep 15; shot 1-start
 tap "I know how to play"; shot 2-home
 tap "Play on this phone"; tap "Start game"; sleep 3; shot 3-game
 adb shell input keyevent 4; sleep 2; shot 4-back; tap "Leave"
+tap "Journey north"; shot 4b-journey; tap "Cape Point"; tap "Play"; sleep 3; shot 4c-town; adb shell input keyevent 4; sleep 2; tap "Leave"
 tap "Play phone to phone"
 tap "Your name"; adb shell input text Anna; sleep 1; adb shell input keyevent 111; sleep 1; shot 5-name
 tap "Host a game"; shot 6-permission; tap "Allow"; sleep 4; shot 7-lobby

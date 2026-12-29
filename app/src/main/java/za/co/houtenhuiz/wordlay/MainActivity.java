@@ -153,19 +153,22 @@ public class MainActivity extends Activity {
             if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(Math.max(1, Math.min(200, ms)), VibrationEffect.DEFAULT_AMPLITUDE));
         }
 
-        @JavascriptInterface public void share(String png, String text) {
+        @JavascriptInterface public void share(String png, String text) { shareFile(png, "wordlay.png", "image/png", text); }
+
+        @JavascriptInterface public void shareFile(String data, String name, String type, String text) {
+            final String safe = name.replaceAll("[^A-Za-z0-9._-]", ""), kind = type.startsWith("video/") ? type : "image/png";
             runOnUiThread(() -> {
                 try {
                     File dir = new File(getCacheDir(), "share");
                     if (!dir.exists() && !dir.mkdirs()) throw new IOException("no folder");
-                    File file = new File(dir, "wordlay.png");
-                    try (FileOutputStream out = new FileOutputStream(file)) { out.write(Base64.decode(png, Base64.DEFAULT)); }
+                    File file = new File(dir, safe);
+                    try (FileOutputStream out = new FileOutputStream(file)) { out.write(Base64.decode(data, Base64.DEFAULT)); }
                     Uri uri = FileProvider.getUriForFile(MainActivity.this, "za.co.houtenhuiz.wordlay.files", file);
-                    Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent send = new Intent(Intent.ACTION_SEND).setType(kind).putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     send.setClipData(android.content.ClipData.newRawUri("", uri));
-                    startActivity(Intent.createChooser(send, "Share picture"));
+                    startActivity(Intent.createChooser(send, "Share"));
                 } catch (IOException | IllegalArgumentException e) {
-                    android.widget.Toast.makeText(MainActivity.this, "The picture could not be shared", android.widget.Toast.LENGTH_LONG).show();
+                    android.widget.Toast.makeText(MainActivity.this, "This could not be shared", android.widget.Toast.LENGTH_LONG).show();
                 }
             });
         }

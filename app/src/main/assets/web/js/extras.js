@@ -23,7 +23,8 @@ const BADGES = [
   ['rare', 'Rare finds', 'Play 10 rare words', T => Object.keys(T.words).filter(w => rare(w) === 2).length >= 10], ['long', 'Long shot', 'Play a word of 8 letters or more', T => Object.keys(T.words).some(w => w.length > 7)], ['seven', 'Clean sweep', 'Use all seven tiles in one turn', T => T.tot.sevens > 0],
   ['big', 'Forty up', 'Score 40 or more in one turn', T => T.games.some(g => g.best.p >= 40)], ['bridge', 'Bridge builder', 'Link English and Afrikaans 5 times', T => T.tot.bridges >= 5], ['noU', 'No U needed', 'Play a Q without a U', T => Object.keys(T.words).some(w => /q(?!u)/.test(w))],
   ['caught', 'Bluff caught', 'Win a challenge', T => T.tot.caught > 0], ['leopard', 'Leopard tamer', 'Beat the hard computer', T => T.games.some(g => g.win === 1 && g.bots.includes('hard') && g.mode === 'solo')], ['near', 'Side by side', 'Finish a phone-to-phone game', T => T.tot.near > 0],
-  ['day7', 'Seven sunrises', 'Daily puzzle 7 days in a row', T => dayRun(T) >= 7], ['perfect', 'Perfect play', 'Match the best daily score', T => Object.values(T.days).some(d => d.s >= d.b)], ['az', 'A to Z', 'Collect words starting with 20 different letters', T => new Set(Object.keys(T.words).map(w => w[0])).size >= 20]
+  ['day7', 'Seven sunrises', 'Daily puzzle 7 days in a row', T => dayRun(T) >= 7], ['perfect', 'Perfect play', 'Match the best daily score', T => Object.values(T.days).some(d => d.s >= d.b)], ['live', 'Word wizard', 'Find 10 living words', () => Object.keys(load('living', {})).length >= 10], ['north', 'All the way north', 'Reach the end of the journey', () => Wordlore.TOWNS.every(t => load('journey', {})[t.id])],
+  ['az', 'A to Z', 'Collect words starting with 20 different letters', T => new Set(Object.keys(T.words).map(w => w[0])).size >= 20]
 ];
 function finished() {
   const G = S.G, T = stats(), had = new Set(Object.keys(T.badges)), add = (w, p, g) => { w = w.toLowerCase(); const o = T.words[w]; T.words[w] = o ? [o[0] + 1, Math.max(o[1], p), o[2], o[3]] : [1, p, today(), g]; };
@@ -31,7 +32,7 @@ function finished() {
   const plays = G.log.filter((l, i) => l.s === s && l.w.length && !(G.hist.length && G.hist.filter(h => h.w.length)[G.log.filter((x, j) => j < i && x.w.length).length] || {}).lost);
   plays.forEach(l => l.w.forEach(x => add(x.w, x.p, x.g)));
   if (G.opt.daily) { const k = G.opt.daily + '|' + G.opt.lang; if (!T.days[k]) T.days[k] = { s: G.players[0].score, b: G.top.pts, w: plays[0] ? plays[0].w[0].w : '' }; }
-  else {
+  else if (!G.opt.turns) {
     const best = plays.reduce((a, l) => l.p > a.p ? { w: l.w.length ? l.w.reduce((x, y) => y.p > x.p ? y : x).w : '', p: l.p } : a, { w: '', p: 0 });
     T.games.push({ d: today(), lang: G.opt.lang, mode: G.opt.mode, seats: G.players.length, score: G.players[s].score, win: G.won.includes(s) ? G.draw ? .5 : 1 : 0, n: plays.length, pts: plays.reduce((a, l) => a + l.p, 0), best, vs: G.players.map((p, i) => i === s || G.opt.mode !== 'solo' ? '' : p.name).filter(Boolean), bots: G.players.map(p => p.bot).filter(Boolean), near: S.role !== 'local' ? 1 : 0 });
     T.games = T.games.slice(-400); T.tot.plays += plays.length; T.tot.pts += plays.reduce((a, l) => a + l.p, 0); T.tot.near += S.role !== 'local' ? 1 : 0; T.tot.caught += G.log.filter(l => l.s === s && l.k === 'caught').length;
@@ -39,7 +40,8 @@ function finished() {
   }
   T.tot.bridges += plays.filter(l => l.k === 'bridge').length; T.tot.sevens += G.hist.filter(h => h.s === s && h.all && !h.lost).length;
   BADGES.forEach(b => { if (!T.badges[b[0]] && b[3](T)) T.badges[b[0]] = today(); }); S.badges = BADGES.filter(b => T.badges[b[0]] && !had.has(b[0])).map(b => ({ n: b[1] })); store('stats', T);
-  if (!G.opt.daily && G.hist.length) setTimeout(() => { // how much of the best possible score did you find?
+  window.onOver && !G.opt.daily && onOver(G, s);
+  if (!G.opt.daily && !G.opt.turns && G.hist.length) setTimeout(() => { // how much of the best possible score did you find?
     G.bestMoves = E.replay(G, D); const mineH = G.hist.map((h, i) => [h, G.bestMoves[i]]).filter(([h, b]) => h.s === s && b), t = stats(), g = t.games[t.games.length - 1]; if (g && mineH.length) { g.eff = Math.round(100 * mineH.reduce((a, [h]) => a + (h.lost ? 0 : h.pts), 0) / mineH.reduce((a, [, b]) => a + b.pts, 0)); store('stats', t); }
   }, 60);
 }
@@ -65,6 +67,7 @@ enter.stats = () => {
     + (W.length ? `<div class="group"><h3>Word lengths you play</h3>${[2, 3, 4, 5, 6, 7, 8].filter(k => lens[k]).map(k => `<div class="hbar"><span>${k}${k === 8 ? ' or more' : ' letters'}</span><i style="width:${lens[k] / lm * 100}%"></i><span>${lens[k]}</span></div>`).join('')}</div>` : '')
     + (rv.length ? `<div class="group"><h3>Against others</h3>${rv.map(([n, r]) => `<div class="hbar"><span style="overflow:hidden;text-overflow:ellipsis">${esc(n)}</span><i style="width:${Math.max(3, r[1] / r[0] * 100)}%"></i><span>${r[1]} / ${r[0]}</span></div>`).join('')}<p class="note">Games you won out of games played.</p></div>` : '')
     + `<div class="group"><h3>Badges, ${Object.keys(T.badges).length} of ${BADGES.length}</h3><ul class="badges">${BADGES.map(b => `<li class="${T.badges[b[0]] ? 'got' : ''}"><b>${b[1]}</b>${T.badges[b[0]] ? nice(T.badges[b[0]]) : b[2]}</li>`).join('')}</ul></div>`
+    + (() => { const o = load('living', {}), f = Object.keys(o), all = Object.keys(Wordlore.live).length, left = Object.keys(Wordlore.LIVING).filter(k => !Wordlore.L(Wordlore.LIVING[k]).some(w => o[w])), clue = { rain: 'bad weather', storm: 'loud weather', snow: 'winter', fire: 'something hot', smoke: 'a weekend meal outside', wind: 'moving air', stars: 'the dark', sun: 'good weather', love: 'feelings', party: 'celebrating', water: 'the coast', bloom: 'a garden', leaf: 'a forest', roar: 'big cats', gold: 'treasure', music: 'sound you enjoy', jump: 'animals that hop', shake: 'very big things', ghost: 'things that scare you', bee: 'small things that fly', rainbow: 'after the rain', rocket: 'speed' }[left[(new Date).getDate() % Math.max(1, left.length)]]; return `<div class="group"><h3>Living words, ${f.length} of ${all}</h3><p class="note">Some words do something special when you play them.${clue ? ` Clue for today: ${clue}.` : ''}</p>${f.length ? `<div class="found">${f.map(w => `<button data-w="${w}">${w}</button>`).join('')}</div>` : ''}</div>`; })()
     + `<div class="group"><h3>Word collection, ${plural(W.length, 'word')}</h3><p class="note">${rc.map((n, i) => n + ' ' + RARE[i].toLowerCase()).join(', ')}. Tap a word for its meaning.</p><div class="seg">${Object.entries({ new: 'Newest', pts: 'Points', rare: 'Rarest', az: 'A to Z' }).map(([k, v]) => `<button data-s="${k}" aria-pressed="${wsort === k}">${v}</button>`).join('')}</div><div class="chips" id="coll"></div></div>`;
   coll(W); drawLine(G);
 };
@@ -77,7 +80,7 @@ function drawLine(G) {
 
 /* ---------- best-move replay ---------- */
 let R = null;
-window.openReplay = G => { if (!G.hist.length) return tell('No moves to replay'); if (!G.bestMoves) G.bestMoves = E.replay(G, D); const keep = S; R = { G, i: 0, best: false }; go('replay'); S = keep; };
+window.openReplay = G => { if (window.Live) Live.stop(); if (!G.hist.length) return tell('No moves to replay'); if (!G.bestMoves) G.bestMoves = E.replay(G, D); const keep = S; R = { G, i: 0, best: false }; go('replay'); S = keep; };
 enter.replay = () => {
   const { G, i } = R, V = { ...G, board: Array(G.n * G.n).fill(null), last: [] }, h = G.hist[i], b = G.bestMoves[i]; G.hist.slice(0, i).forEach(x => x.lost || x.put.forEach(t => V.board[t.i] = { l: t.l, v: t.b ? 0 : G.val[t.l] }));
   const show = R.best && b ? b.put : h.put; show.forEach(t => V.board[t.i] = { l: t.l, v: t.b ? 0 : G.val[t.l] }); const gap = b ? b.pts - h.pts : 0;
@@ -121,6 +124,7 @@ const RULES = [
   ['Counting points', 'Add up the numbers on the tiles. A 2L or 3L square multiplies the letter on it. A 2W or 3W square multiplies the whole word. Each square works only once.', () => mb('...../.+C+A+T./...../.d.t./..2..') + '<div class="sum"><span>C 3</span>+<span>A 1</span>+<span>T 1</span>=<span>5</span></div><div class="sum">On a 2W square: <span>5 × 2 = 10</span></div>'],
   ['Bigger scores', 'These extras make the difference.', () => `<div class="cards"><div><b>All seven tiles in one turn</b>${E.FULL_RACK} extra points</div><div><b>Two words at once</b>You score both of them</div><div><b>Language bridge</b>In a game with both languages, link an English word to an Afrikaans one for ${E.BRIDGE} extra points</div><div><b>The blank tile</b>It can be any letter, but scores nothing itself</div></div>`],
   ['Stuck? No problem', 'Your turn can also be one of these.', () => '<div class="cards"><div><b>Shuffle</b>Mix your tiles to spot a word. It costs nothing.</div><div><b>Swap</b>Trade tiles for new ones, but lose the turn</div><div><b>Pass</b>Skip your turn</div><div><b>Power tile</b>If switched on: double a turn, freeze a square or swap a letter, once per game</div></div>'],
+  ['Little surprises', 'Wordlay hides a few things for you to find.', () => '<div class="cards"><div><b>Living words</b>Some words change the whole board when you play them. Which ones? That is the secret.</div><div><b>Hidden theme</b>If switched on, words on a secret topic earn extra points</div><div><b>Journey north</b>Travel from Cape Point to Musina and beat the bosses on the way</div><div><b>Word stories</b>Look up a word like “trek” to see where it comes from</div></div>'],
   ['How it ends', 'The game stops when the bag is empty and someone plays their last tile, or when everyone keeps skipping. Points on tiles left in your hand come off your score.', () => `<div class="cards"><div><b>Zoom</b>Pinch the board or tap it twice</div><div><b>Take back a tile</b>Tap it before you press Play</div><div><b>See what you missed</b>Best-move replay shows the best word for every turn</div></div>`]
 ];
 enter.rules = () => { step = 0; got = 0; rule(); };
