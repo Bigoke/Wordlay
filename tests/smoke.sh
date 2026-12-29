@@ -8,11 +8,14 @@ tap() { # tap whatever shows this text
     adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull /sdcard/u.xml u.xml >/dev/null 2>&1
     at=$(python3 - "$1" <<'PY'
 import re,sys
+w=sys.argv[1];best=None
 for m in re.finditer(r'<node [^>]*>',open('u.xml',encoding='utf-8').read()):
-    n=m[0];t=re.search(r' text="([^"]*)"',n)[1]+'|'+re.search(r'content-desc="([^"]*)"',n)[1]
-    if sys.argv[1] in t:
-        a,b,c,d=map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n)[1]))
-        if c>a and d>b: print((a+c)//2,(b+d)//2); break
+    n=m[0];t=[re.search(r' text="([^"]*)"',n)[1],re.search(r'content-desc="([^"]*)"',n)[1]]
+    a,b,c,d=map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n)[1]))
+    if c<=a or d<=b: continue
+    score=2*(w in t)+('Button' in n) if any(w in x for x in t) else -1
+    if score>=0 and (best is None or score>best[0]): best=(score,(a+c)//2,(b+d)//2)
+if best: print(best[1],best[2])
 PY
 )
     [ -n "$at" ] && { adb shell input tap $at; echo "tapped: $1"; sleep 3; return; }
@@ -33,7 +36,7 @@ tap "Your name"; adb shell input text Anna; sleep 1; adb shell input keyevent 11
 tap "Host a game"; shot 6-permission; tap "Allow"; sleep 4; shot 7-lobby
 adb shell pidof $APP && echo RUNNING || echo CRASHED
 adb shell dumpsys package $APP | grep -E "versionName|granted=true"
-adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|chromium.*(Uncaught|ERROR)|NearbyConnections.*(fail|denied)" | tail -40
+adb logcat -d | grep -E "FATAL EXCEPTION|chromium.*(Uncaught|ERROR)|NearbyConnections.*(fail|denied)" | tail -40
 } > screens/log.txt 2>&1
 cat screens/log.txt
 grep -q RUNNING screens/log.txt && ! grep -qE "FATAL EXCEPTION|Uncaught" screens/log.txt
