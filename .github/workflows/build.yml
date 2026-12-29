@@ -25,28 +25,21 @@ jobs:
       - name: Check the game rules
         run: node tests/engine.test.js
 
-      # Same secrets as RoutMeShort. Without them a key is made once and kept in the cache.
-      - name: Keep the fallback key between builds
-        uses: actions/cache@v4
-        with:
-          path: signing
-          key: wordlay-signing-key-v1
+      # Same secrets as RoutMeShort. Without them each build gets a one-off key that is never stored.
       - name: Prepare Houtenhuiz signing key
         env:
           KEYSTORE_B64: ${{ secrets.HOUTENHUIZ_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.HOUTENHUIZ_STORE_PASSWORD }}
         run: |
-          mkdir -p signing "$RUNNER_TEMP/key"
+          mkdir -p "$RUNNER_TEMP/key"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key/studio.jks"
             KS="$RUNNER_TEMP/key/studio.jks"; PASS="$STORE_PASSWORD"
           else
-            if [ ! -f signing/fallback.jks ]; then
-              openssl rand -hex 16 > signing/pass
-              keytool -genkeypair -keystore signing/fallback.jks -storepass "$(cat signing/pass)" -keypass "$(cat signing/pass)" -alias houtenhuiz -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Houtenhuiz Development Studio, O=Houtenhuiz Development Studio, L=Bloemfontein, ST=Free State, C=ZA"
-            fi
-            KS="$PWD/signing/fallback.jks"; PASS="$(cat signing/pass)"
-            echo "::warning::No studio signing secrets set; using this repository's fallback key."
+            KS="$RUNNER_TEMP/key/oneoff.jks"; PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::$PASS"
+            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias houtenhuiz -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Houtenhuiz Development Studio, O=Houtenhuiz Development Studio, L=Bloemfontein, ST=Free State, C=ZA"
+            echo "::warning::No studio signing secrets set; signed with a one-off key, so the next version cannot install over this one."
           fi
           echo "::add-mask::$PASS"
           echo "HOUTENHUIZ_KEYSTORE=$KS" >> "$GITHUB_ENV"
@@ -93,3 +86,9 @@ jobs:
         with:
           name: screens
           path: screens
+      - name: Keep the pictures on the screens branch
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/s" && cp screens/* "$RUNNER_TEMP/s/" && cd "$RUNNER_TEMP/s"
+          git init -q -b screens && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Screens of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screens

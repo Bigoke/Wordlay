@@ -1,11 +1,39 @@
 #!/usr/bin/env bash
-set -e
+# Opens the app on an emulator, starts a game and hosts one, with a picture of each step.
 mkdir -p screens
+APP=za.co.houtenhuiz.wordlay
+shot() { adb exec-out screencap -p > "screens/$1.png"; }
+tap() { # tap whatever shows this text
+  for try in 1 2 3 4 5; do
+    adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull /sdcard/u.xml u.xml >/dev/null 2>&1
+    at=$(python3 - "$1" <<'PY'
+import re,sys
+for m in re.finditer(r'<node [^>]*>',open('u.xml',encoding='utf-8').read()):
+    n=m[0];t=re.search(r' text="([^"]*)"',n)[1]+'|'+re.search(r'content-desc="([^"]*)"',n)[1]
+    if sys.argv[1] in t:
+        a,b,c,d=map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n)[1]))
+        if c>a and d>b: print((a+c)//2,(b+d)//2); break
+PY
+)
+    [ -n "$at" ] && { adb shell input tap $at; echo "tapped: $1"; sleep 3; return; }
+    sleep 3
+  done
+  echo "NOT FOUND: $1"
+}
+{
 adb install -r out/Wordlay.apk
 adb logcat -c
-adb shell am start -W -n za.co.houtenhuiz.wordlay/.MainActivity
-sleep 20
-adb exec-out screencap -p > screens/start.png
-adb logcat -d > screens/log.txt
-adb shell pidof za.co.houtenhuiz.wordlay
-! grep -E "FATAL EXCEPTION|Uncaught" screens/log.txt
+adb shell am start -W -n $APP/.MainActivity
+sleep 15; shot 1-start
+tap "I know how to play"; shot 2-home
+tap "Play on this phone"; tap "Start game"; sleep 3; shot 3-game
+adb shell input keyevent 4; sleep 2; shot 4-back; tap "Leave"
+tap "Play phone to phone"
+tap "Your name"; adb shell input text Anna; sleep 1; adb shell input keyevent 111; sleep 1; shot 5-name
+tap "Host a game"; shot 6-permission; tap "Allow"; sleep 4; shot 7-lobby
+adb shell pidof $APP && echo RUNNING || echo CRASHED
+adb shell dumpsys package $APP | grep -E "versionName|granted=true"
+adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|chromium.*(Uncaught|ERROR)|NearbyConnections.*(fail|denied)" | tail -40
+} > screens/log.txt 2>&1
+cat screens/log.txt
+grep -q RUNNING screens/log.txt && ! grep -qE "FATAL EXCEPTION|Uncaught" screens/log.txt
