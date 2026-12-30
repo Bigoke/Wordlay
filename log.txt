@@ -1,0 +1,55 @@
+Performing Streamed Install
+Success
+Starting: Intent { cmp=za.co.houtenhuiz.wordlay/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: za.co.houtenhuiz.wordlay/.MainActivity
+TotalTime: 3816
+WaitTime: 3821
+Complete
+tapped: I know how to play
+tapped: Play on this phone
+tapped: Start game
+tapped: Save and leave
+tapped: Play on this phone
+tapped: World map
+tapped: Start game
+tapped: Hint 2
+tapped: Save and leave
+tapped: My games, 2 saved
+tapped: Settings
+tapped: Afrikaans
+tapped: Klaar
+tapped: Speel verder
+tapped: Stoor en verlaat
+tapped: Instellings
+tapped: English
+tapped: Done
+tapped: Journey north
+tapped: Cape Point
+tapped: Play
+tapped: Save and leave
+tapped: Play phone to phone
+tapped: Your name
+tapped: Host a game
+tapped: Allow
+2752
+RUNNING
+    versionName=1.3.8
+      android.permission.INTERNET: granted=true
+      za.co.houtenhuiz.wordlay.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: granted=true
+      android.permission.CHANGE_WIFI_STATE: granted=true
+      android.permission.ACCESS_NETWORK_STATE: granted=true
+      android.permission.VIBRATE: granted=true
+      android.permission.ACCESS_WIFI_STATE: granted=true
+        android.permission.NEARBY_WIFI_DEVICES: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.BLUETOOTH_CONNECT: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.BLUETOOTH_ADVERTISE: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.BLUETOOTH_SCAN: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+12-30 07:09:27.321  2752  2955 E chromium: [ERROR:simple_file_enumerator.cc(21)] opendir /data/user/0/za.co.houtenhuiz.wordlay/cache/WebView/Default/HTTP Cache/Code Cache/wasm: No such file or directory (2)
+12-30 07:09:27.321  2752  2955 E chromium: [ERROR:simple_index_file.cc(614)] Could not reconstruct index from disk
+12-30 07:09:27.322  2752  2954 E chromium: [ERROR:simple_file_enumerator.cc(21)] opendir /data/user/0/za.co.houtenhuiz.wordlay/cache/WebView/Default/HTTP Cache/Code Cache/js: No such file or directory (2)
+12-30 07:09:27.322  2752  2954 E chromium: [ERROR:simple_index_file.cc(614)] Could not reconstruct index from disk
+12-30 07:12:59.254  5470  5500 W NearbyConnections: In getLocalDevice(), failed to get local device from PresenceClient. [CONTEXT service_id=54 ]
+12-30 07:12:59.258  5470  5500 I NearbyConnections: In startNfcAdvertising([ 0x41 0x6e 0x6e 0x61 0x7c 0x67 0x32 0x62 0x36 0x36 0x32 0x7c 0x78 0x76 0x61 0x35 0x30 0x33 0x63 0x6e ]), client 106824676 failed to advertise because of missing permissions [CONTEXT service_id=54 ]
+12-30 07:13:00.956  5470  5500 W NearbyConnections: In startUsbAdvertising([ 0x41 0x6e 0x6e 0x61 0x7c 0x67 0x32 0x62 0x36 0x36 0x32 0x7c 0x78 0x76 0x61 0x35 0x30 0x33 0x63 0x6e ]), client 106824676 failed to start listening for incoming USB connections to ServiceId za.co.houtenhuiz.wordlay [CONTEXT service_id=54 ]
