@@ -9,10 +9,11 @@ const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const today = (d = new Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const nice = d => d.split('-').reverse().join('/');
 const me = Object.assign({ id: Math.random().toString(36).slice(2, 10), name: '', look: '', sound: true, buzz: true, names: ['', '', '', ''], bots: ['', 'medium', 'easy', 'hard'], count: 2, opts: {} }, load('me', {}));
-me.opts = Object.assign({ lang: 'en', shape: 'classic', mode: 'solo', check: 'live', powers: false, blitz: false, kids: false, theme: false }, me.opts);
+me.opts = Object.assign({ lang: 'en', shape: 'classic', mode: 'solo', check: 'live', powers: false, blitz: false, kids: false, theme: false, hints: 2, cat: '', bag: 2 }, me.opts);
 const saveMe = () => store('me', me);
+function setUi(l) { me.ui = l; saveMe(); I18n.set(l); if (S && page === 'game') { shownCells = null; render(); } }
 const BOTS = { easy: 'Meerkat', medium: 'Kudu', hard: 'Leopard' };
-const LANGS = { en: 'English', af: 'Afrikaans', mix: 'Both' };
+const LANGS = { en: 'English', af: 'Afrikaans', mix: 'Both' }, LANGNAME = { en: 'English', af: 'Afrikaans', mix: 'Both languages' };
 let D = null, S = null, page = 'home', lobby = null, near = false;
 
 /* ---------- look, sound, touch ---------- */
@@ -32,7 +33,7 @@ const feel = {
 };
 
 /* ---------- pages and pop-ups ---------- */
-const PAGES = ['home', 'setup', 'near', 'game', 'rules', 'stats', 'replay', 'journey', 'league'], enter = {};
+const PAGES = ['home', 'setup', 'near', 'game', 'rules', 'stats', 'replay', 'journey', 'league', 'games'], enter = {};
 function go(p) {
   if (p !== 'game' && page === 'game') { clearTimeout(S && S.timer); window.Live && Live.stop(); }
   if (p === 'home') { if (lobby || S && S.role !== 'local') Net.stop(); lobby = null; near = false; S = null; }
@@ -51,19 +52,42 @@ window.phoneBack = () => { const d = document.querySelector('dialog[open]'); if 
 $('hero').firstChild.innerHTML = ['..T.d.t', 'WORDLAY', 't.D.T..'].join('').split('').map(c => c === '.' ? '<span></span>' : 'tdTD'.includes(c) && 0 ? '' : `<span class="${c}"></span>`).map((x, i) => i > 6 && i < 14 ? `<span class="tile">${'WORDLAY'[i - 7]}</span>` : x.replace(' class="."', '')).join('');
 enter.home = () => {
   const s = saved(), b = $('resume'); b.hidden = !s; $('playB').classList.toggle('main', !s);
-  if (s) b.innerHTML = `${ic('play', 30)}<span>Continue game<small>${esc(s.G.players.map(p => p.name).join(', '))}</small></span>`;
+  if (s) b.innerHTML = `${ic('play', 30)}<span>Continue game<small data-nt>${esc(s.G.players.map(p => p.name + ' ' + p.score).join(', '))}</small></span>`;
+  $('gamesB').hidden = !s; $('gamesB').textContent = `My games, ${games().length} saved`;
   const l = me.opts.lang, r = load('stats', { days: {} }).days[today() + '|' + l]; $('daynote').textContent = r ? `Done today: ${r.s} of ${r.b} points` : 'One board, one chance';
-  ['resume', 'playB', 'dayB', 'dictH'].forEach(i => $(i).disabled = !D);
+  ['resume', 'gamesB', 'playB', 'dayB', 'dictH'].forEach(i => $(i).disabled = !D);
 };
-function saved() {
-  const s = load('save', null); if (s && s.G && s.G.v === 2) return s;
+/* saved games: every game is stored under its own key, with a short list on top */
+const MAXG = 10, games = () => load('games', []);
+function keepGame() {
+  const G = S.G, l = games(), k = l.findIndex(g => g.id === G.gid); if (G.phase === 'over') return dropGame(G.gid);
+  const m = k < 0 ? { id: G.gid, name: '' } : l.splice(k, 1)[0]; m.at = Date.now(); store('game-' + G.gid, { G, role: S.role, seat: S.seat, bk: S.bk }); store('games', [m, ...l]);
+}
+function dropGame(id) { store('game-' + id, null); store('games', games().filter(g => g.id !== id)); }
+function saved() { // the game played last; older versions kept a single one
+  let o = load('save', null); if (!o || !o.G || o.G.v !== 2) o = fromV1(); if (o) { store('game-' + o.G.gid, o); store('games', [{ id: o.G.gid, name: '', at: Date.now() }, ...games().filter(g => g.id !== o.G.gid)]); store('save', null); store('v1', null); }
+  for (const g of games()) { const s = load('game-' + g.id, null); if (s && s.G && s.G.v === 2) return s; dropGame(g.id); } return null;
+}
+function fromV1() {
   const o = load('v1', null); if (!o || o.v !== 1) return null; // a game started in the first prototype
   const G = E.newGame({ lang: 'en', shape: 'classic', mode: 'solo', check: o.mode }, o.players.map(p => ({ name: p.name })));
   o.players.forEach((p, i) => { G.players[i].score = p.score; G.players[i].rack = p.rack.map(t => t.l); });
-  Object.assign(G, { bag: o.bag, board: o.board, turn: o.turn, turnNo: o.log.length, last: o.last, idle: o.idle, log: o.log.map(l => ({ s: Math.max(0, o.players.findIndex(p => p.name === l.n)), n: l.n, t: l.t, p: l.p, k: '', w: [] })) });
-  store('v1', null); const r = { G, role: 'local' }; store('save', r); return r;
+  return { G: Object.assign(G, { bag: o.bag, board: o.board, turn: o.turn, turnNo: o.log.length, last: o.last, idle: o.idle, log: o.log.map(l => ({ s: Math.max(0, o.players.findIndex(p => p.name === l.n)), n: l.n, t: l.t, p: l.p, k: '', w: [] })) }), role: 'local' };
 }
-$('resume').onclick = () => { const s = saved(); if (!s) return enter.home(); begin(s.G, s.role, s.seat, s.bk); };
+const isFull = () => games().length >= MAXG && (pop(`<h2>You have ${MAXG} saved games</h2><p>Finish or delete one before you start another.</p><button class="main" data-y="1">Open my games</button><button data-shut>Back</button>`, d => { if (d.y) { unpop(); go('games'); } }), true);
+const resume = s => begin(s.G, s.role, s.seat, s.bk);
+$('resume').onclick = () => { const s = saved(); s ? resume(s) : enter.home(); };
+function miniMap(G) { const R = G.bon.length / G.n, p = f => G.bon.map((b, i) => f(b, i) ? `M${i % G.n} ${i / G.n | 0}h.9v.9h-.9z` : '').join(''); return `<svg class="mm" viewBox="0 0 ${G.n} ${R}" aria-hidden="true"><path d="${p(b => b !== '#')}" fill="var(--board)"/><path d="${p((b, i) => G.board[i])}" fill="var(--ink)"/></svg>`; }
+const kindOf = o => o.town ? 'Journey: ' + Wordlore.TOWNS.find(t => t.id === o.town).n : o.kind === 'boss' ? 'Boss battle' : o.kind === 'ghost' ? 'Ghost match' : o.shape === 'world' && !o.kids ? 'World map' : o.cat ? Wordlore.CATS[o.cat].n : o.kids ? 'Kids mode' : LANGNAME[o.lang];
+const when = t => { const d = new Date(t); return nice(today(d)) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+enter.games = () => {
+  saved(); const l = games(); $('gamesP').innerHTML = `<div class="bar"><button class="icon" data-go="home" aria-label="Back">${ic('back')}</button><h2>My games</h2><b data-nt>${l.length} / ${MAXG}</b></div>${l.length ? l.map(g => { const s = load('game-' + g.id, null); if (!s) return ''; const G = s.G, far = s.role !== 'local'; return `<div class="sg"><button data-g="${esc(g.id)}">${miniMap(G)}<span>${g.name ? `<b data-nt>${esc(g.name)}</b>` : `<b>${kindOf(G.opt)}</b>`}<span data-nt>${esc(G.players.map(p => p.name + ' ' + p.score).join(', '))}</span><small data-nt>${when(g.at)}</small>${far ? '<small>Phone to phone</small>' : ''}</span></button><button class="icon" data-e="${esc(g.id)}" aria-label="Rename or delete">${ic('dots')}</button></div>`; }).join('') : '<p>Games you leave are kept here, so you can continue them later.</p><button class="main" data-go="setup">Start a game</button>'}`;
+};
+$('gamesP').onclick = e => {
+  const b = e.target.closest('[data-g],[data-e]'); if (!b) return; if (b.dataset.g) { const s = load('game-' + b.dataset.g, null); return s ? resume(s) : enter.games(); }
+  const id = b.dataset.e, l = games(), g = l.find(x => x.id === id); pop(`<h2>Saved game</h2><label for="gname">Name</label><input type="text" id="gname" maxlength="24" autocomplete="off" value="${esc(g.name)}"><button class="main" data-n="1">Save name</button><button data-d="1">Delete game</button><button data-shut>Back</button>`,
+    d => { if (d.n) { g.name = $('gname').value.trim(); store('games', l); unpop(); enter.games(); } if (d.d) pop('<h2>Delete this game?</h2><p>It cannot be brought back.</p><button class="main" data-shut>Keep it</button><button data-y="1">Delete game</button>', x => { if (x.y) { unpop(); dropGame(id); enter.games(); } }); });
+};
 $('dayB').onclick = () => {
   const l = me.opts.lang, k = today() + '|' + l, done = load('stats', { days: {} }).days[k];
   const pick = `<div class="seg">${Object.keys(LANGS).map(x => `<button data-l="${x}" aria-pressed="${x === l}">${LANGS[x]}</button>`).join('')}</div>`;
@@ -73,18 +97,21 @@ $('dayB').onclick = () => {
 $('dictB').onclick = $('dictH').onclick = () => openDict();
 
 /* ---------- setting up ---------- */
-const SHAPES = { classic: 'Classic', fresh: 'New each time', heart: 'Heart', ring: 'Ring', sa: 'South Africa' };
-const thumb = s => { const L = E.layout(s, 'thumb'), k = 44 / L.n; return `<svg viewBox="0 0 44 44">${L.bon.map((b, i) => b === '#' ? '' : `<rect x="${(i % L.n) * k + .3}" y="${(i / L.n | 0) * k + .3}" width="${k - .6}" height="${k - .6}" rx=".8" fill="${b === '.' ? 'var(--edge)' : `var(--${b})`}"/>`).join('')}</svg>`; };
+const SHAPES = { classic: 'Classic', fresh: 'New each time', heart: 'Heart', ring: 'Ring', sa: 'South Africa', world: 'World map' };
+const thumb = s => { const L = E.layout(s, 'thumb'), k = 44 / L.n; if (s === 'world') return miniMap({ bon: L.bon, n: L.n, board: L.bon.map(b => /[1-6.dtDT]/.test(b)) }); return `<svg viewBox="0 0 44 44">${L.bon.map((b, i) => b === '#' ? '' : `<rect x="${(i % L.n) * k + .3}" y="${(i / L.n | 0) * k + .3}" width="${k - .6}" height="${k - .6}" rx=".8" fill="${b === '.' ? 'var(--edge)' : `var(--${b})`}"/>`).join('')}</svg>`; };
 function optsHtml(o) {
   const seg = (k, m) => `<div class="seg">${Object.keys(m).map(x => `<button data-k="${k}" data-v="${x}" aria-pressed="${o[k] === x}">${m[x]}</button>`).join('')}</div>`;
   const sw = (k, t, x) => `<button class="sw" data-k="${k}" aria-pressed="${!!o[k]}"><span>${t}<small>${x}</small></span><i></i></button>`;
   return `<div class="group"><h3>Words in</h3>${seg('lang', LANGS)}${o.lang === 'mix' ? `<p class="note">Link an English word to an Afrikaans one for ${E.BRIDGE} extra points.</p>` : ''}</div>
   <div class="group"><h3>Play as</h3>${seg('mode', { solo: 'Each for themselves', teams: 'Two teams', coop: 'Together' })}<p class="note">${{ solo: 'Highest score wins.', teams: 'Players 1 and 3 against players 2 and 4.', coop: 'Everyone works towards one target score before the tiles run out.' }[o.mode]}</p></div>
-  ${o.kids ? '' : `<div class="group"><h3>Board</h3><div class="shapes">${Object.keys(SHAPES).map(s => `<button data-k="shape" data-v="${s}" aria-pressed="${o.shape === s}">${thumb(s)}${SHAPES[s]}</button>`).join('')}</div></div>`}
+  ${o.kids ? '' : `<div class="group"><h3>Board</h3><div class="shapes">${Object.keys(SHAPES).map(s => `<button data-k="shape" data-v="${s}" aria-pressed="${o.shape === s}">${thumb(s)}${SHAPES[s]}</button>`).join('')}</div>${o.shape === 'world' ? `<div class="seg">${[[2, 'Short, 45 minutes'], [5, 'Full, 2 hours or more']].map(([v, t]) => `<button data-bag="${v}" aria-pressed="${o.bag === v}">${t}</button>`).join('')}</div><p class="note">The full game has five times the normal letters. Lead a continent at the end for ${E.LANDBONUS} extra points.</p>` : ''}</div>`}
+  <div class="group"><h3>Word category</h3><div class="cats">${[['', 'None']].concat(Object.entries(Wordlore.CATS).map(([k, c]) => [k, c.n])).map(([k, n]) => `<button data-cat="${k}" aria-pressed="${(o.cat || '') === k}">${n}</button>`).join('')}</div>${o.cat ? '<p class="note">All words are allowed. Words that fit the category score double, and well-known names count too.</p>' : ''}</div>
+  <div class="group"><h3>Hints for each player</h3>${o.kids ? '<p class="note">Hints are unlimited in kids mode.</p>' : `<div class="seg">${[[0, 'None'], [2, '2'], [5, '5']].map(([v, t]) => `<button data-h="${v}" aria-pressed="${o.hints === v}">${t}</button>`).join('')}</div>`}</div>
   <div class="group"><h3>Word check</h3>${seg('check', { live: 'Live check', challenge: 'Challenge' })}<p class="note">${o.check === 'live' ? 'Every word is checked before you can play it.' : 'Words are not checked, so you can bluff. The next player may challenge.'}</p></div>
-  <div class="group">${sw('powers', 'Power tiles', 'Once a game: double, freeze or swap a letter')}${sw('theme', 'Hidden theme', `Words on a secret topic earn ${E.THEME} extra. Guess the topic for ${E.GUESS}`)}${sw('blitz', '60-second turns', 'The edge of the board drains away')}${sw('kids', 'Kids mode', 'Smaller board, hints and family-friendly words')}</div>`;
+  <div class="group">${sw('powers', 'Power tiles', 'Once a game: double, freeze or swap a letter')}${o.cat ? '' : sw('theme', 'Hidden theme', `Words on a secret topic earn ${E.THEME} extra. Guess the topic for ${E.GUESS}`)}${sw('blitz', '60-second turns', 'The edge of the board drains away')}${sw('kids', 'Kids mode', 'Smaller board, hints and family-friendly words')}</div>`;
 }
-$('opts').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const o = me.opts, k = b.dataset.k; o[k] = b.dataset.v || !o[k]; if (o.mode === 'teams') me.count = 4; saveMe(); drawSetup(); };
+$('opts').onclick = e => { const q = e.target.closest('[data-bag],[data-cat],[data-h]'), o = me.opts; if (q) { if (q.dataset.bag) o.bag = +q.dataset.bag; if (q.dataset.cat != null) o.cat = q.dataset.cat; if (q.dataset.h) o.hints = +q.dataset.h; saveMe(); return drawSetup(); }
+  const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; o[k] = b.dataset.v || !o[k]; if (o.mode === 'teams') me.count = 4; saveMe(); drawSetup(); };
 function drawSetup() {
   const o = me.opts; $('opts').innerHTML = optsHtml(o);
   if (near) {
@@ -103,14 +130,14 @@ enter.setup = drawSetup;
 $('seats').onclick = e => {
   const d = (e.target.closest('button') || {}).dataset; if (!d) return;
   if (d.n) me.count = +d.n; if (d.b) { const l = ['', 'easy', 'medium', 'hard']; me.bots[d.b] = l[(l.indexOf(me.bots[d.b]) + 1) % 4]; }
-  if (d.add && lobby.players.length < 4) { const l = ['easy', 'medium', 'hard'], used = lobby.players.map(p => p.bot), b = ['medium', 'easy', 'hard'].find(x => !used.includes(x)) || 'medium'; lobby.players.push({ id: '', name: BOTS[b], bot: b }); }
+  if (d.add && lobby.players.length < 4) { const l = ['easy', 'medium', 'hard'], used = lobby.players.map(p => p.bot), b = ['medium', 'easy', 'hard'].find(x => !used.includes(x)) || 'medium'; lobby.players.push({ id: '', name: tr(BOTS[b]), bot: b }); }
   if (d.rm) lobby.players.splice(+d.rm, 1); saveMe(); drawSetup();
 };
 $('seats').oninput = e => { if (e.target.id.startsWith('name')) { const i = +e.target.id.slice(4); me.names[i] = e.target.value; if (!i) me.name = e.target.value; saveMe(); } };
 $('start').onclick = () => {
-  const opt = { ...me.opts };
+  const opt = { ...me.opts }; opt.bag = opt.shape === 'world' && !opt.kids ? opt.bag : 1; if (opt.cat) opt.theme = false; if (!near && isFull()) return;
   if (near) { opt.gid = lobby.gid; const G = E.newGame(opt, lobby.players), eps = {}; lobby.players.forEach((p, i) => { if (p.ep) eps[i] = p.ep; }); lobby = null; begin(G, 'host', 0, null, eps); return; }
-  const ps = [...Array(me.count)].map((_, i) => me.bots[i] ? { name: BOTS[me.bots[i]], bot: me.bots[i] } : { name: me.names[i].trim() || 'Player ' + (i + 1), id: i ? '' : me.id });
+  const ps = [...Array(me.count)].map((_, i) => me.bots[i] ? { name: tr(BOTS[me.bots[i]]), bot: me.bots[i] } : { name: me.names[i].trim() || tr('Player ' + (i + 1)), id: i ? '' : me.id });
   if (ps.every(p => p.bot)) return tell('Add a person', 'Change at least one player from computer to person.');
   begin(E.newGame(opt, ps), 'local');
 };
@@ -147,7 +174,7 @@ function changed(first) {
   if (!first && G.log.length > S.seen && window.onPlay) onPlay(l);
   S.seen = G.log.length;
   if (S.role === 'host') broadcast();
-  if (!G.opt.daily) store('save', G.phase === 'over' ? null : { G, role: S.role, seat: S.seat, bk: S.bk });
+  if (!G.opt.daily) keepGame();
   if (G.phase === 'over' && !S.done) { S.done = true; window.finished && finished(first); }
   render(); S.fx = null; if (boss()) steer();
 }
@@ -162,16 +189,18 @@ function steer() { // move the game along when nobody has to touch anything
 const face = (l, v) => esc(l || '') + (v ? `<sub>${v}</sub>` : '');
 const BN = { d: '2L', t: '3L', D: '2W', T: '3W' }, BL = { d: 'double letter', t: 'triple letter', D: 'double word', T: 'triple word' };
 const STAR = '<svg viewBox="0 0 24 24" width="62%" fill="currentColor"><path d="M12 2l3 7 7 .6-5.400 4.700 1.700 7.200L12 17.600 5.700 21.500l1.700-7.200L2 9.600 9 9z"/></svg>';
-function boardHtml(G, o = {}) {
+const boardHtml = (G, o) => cells(G, o).join('');
+function cells(G, o = {}) {
   const ice = o.ice == null ? E.frozenAt(G) : o.ice, dr = new Map((o.draft || []).map(t => [t.i, t])), last = o.last || [], mid = last.length ? last[last.length >> 1] : 0;
+  const wide = G.bon.length !== G.n * G.n, W = wide && Wordlore.WORLD;
   return G.board.map((t, i) => {
-    if (G.bon[i] === '#') return '<span class="hole"></span>';
-    const y = i / G.n | 0, x = i % G.n, w = `row ${y + 1} column ${x + 1}`, bad = o.wrong && o.wrong.includes(i) ? ' wrong' : '', m = dr.get(i);
-    if (t) { const f = o.fx === 'wave' ? ' wave' : o.fx && last.includes(i) ? ' pop' : '', d = f ? ` style="animation-delay:${Math.round(Math.hypot(y - (mid / G.n | 0), x - mid % G.n) * 55)}ms"` : ''; return `<button data-i="${i}" class="tile${last.includes(i) ? ' last' : ''}${bad}${f}"${d} aria-label="${t.l}, ${w}">${face(t.l, t.v)}</button>`; }
-    if (m) return `<button data-i="${i}" data-d="1" class="tile draft${bad}${o.fresh === i ? ' pop' : ''}" aria-label="Your ${m.l}, ${w}, tap to take back">${face(m.l, m.b ? 0 : G.val[m.l])}</button>`;
-    const b = G.bon[i], c = (b === '.' ? '' : b) + (i === ice ? ' ice' : '') + (o.hint && o.hint.includes(i) ? ' hint' : '') + (o.fx === 'wave' ? ' wave' : '');
-    return `<button data-i="${i}" class="${c}"${o.fx === 'wave' ? ` style="animation-delay:${Math.round(Math.hypot(y - (mid / G.n | 0), x - mid % G.n) * 55)}ms"` : ''} aria-label="${i === ice ? 'Frozen' : 'Empty'}, ${w}${BL[b] ? ', ' + BL[b] : ''}">${i === ice ? '❄' : i === G.start && G.board.every(q => !q) ? STAR : BN[b] || ''}</button>`;
-  }).join('');
+    if (G.bon[i] === '#') return wide ? '' : '<span class="hole"></span>';
+    const y = i / G.n | 0, x = i % G.n, w = `row ${y + 1} column ${x + 1}`, bad = o.wrong && o.wrong.includes(i) ? ' wrong' : '', m = dr.get(i), ga = wide ? `grid-area:${y + 1}/${x + 1}` : '', sg = ga ? ` style="${ga}"` : '';
+    if (t) { const f = o.fx === 'wave' && !wide ? ' wave' : o.fx && last.includes(i) ? ' pop' : '', d = f ? ` style="${ga ? ga + ';' : ''}animation-delay:${Math.round(Math.hypot(y - (mid / G.n | 0), x - mid % G.n) * 55)}ms"` : sg; return `<button data-i="${i}" class="tile${last.includes(i) ? ' last' : ''}${bad}${f}"${d} aria-label="${tr(`${t.l}, ${w}`)}">${face(t.l, t.v)}</button>`; }
+    if (m) return `<button data-i="${i}" data-d="1" class="tile draft${bad}${o.fresh === i ? ' pop' : ''}"${sg} aria-label="${tr(`Your ${m.l}, ${w}, tap to take back`)}">${face(m.l, m.b ? 0 : G.val[m.l])}</button>`;
+    const b = G.bon[i], c = (b === '~' ? 'sea' : b !== '.' ? b : wide ? 'l' + W[y][x] : '') + (i === ice ? ' ice' : '') + (o.hint && o.hint.includes(i) ? ' hint' : '') + (o.fx === 'wave' && !wide ? ' wave' : '');
+    return `<button data-i="${i}" class="${c}"${o.fx === 'wave' && !wide ? ` style="animation-delay:${Math.round(Math.hypot(y - (mid / G.n | 0), x - mid % G.n) * 55)}ms"` : sg} aria-label="${tr(`${i === ice ? 'Frozen' : 'Empty'}, ${w}${BL[b] ? ', ' + BL[b] : ''}`)}">${i === ice ? '❄' : i === G.start && G.board.every(q => !q) ? STAR : BN[b] || ''}</button>`;
+  });
 }
 function scores() {
   const G = S.G, on = s => s === G.turn && G.phase !== 'over', P = G.players;
@@ -182,11 +211,17 @@ function scores() {
   if (G.opt.mode === 'teams') return [0, 1].map(t => `<div class="${G.turn % 2 === t && G.phase !== 'over' ? 'on' : ''}"><span>${P.map((p, s) => s % 2 === t ? on(s) ? `<strong>${esc(p.name)}</strong>` : esc(p.name) : '').filter(Boolean).join(' + ')}</span><b>${E.total(G, t)}</b></div>`).join('');
   return P.map((p, s) => `<div class="${on(s) ? 'on' : ''}"><span>${esc(p.name)}</span><b>${p.score}</b></div>`).join('');
 }
+let shownCells = null, els = [];
+function paint(a) { // only touch squares that changed, so the world map stays quick
+  const B = $('board'), k = S.G.gid; if (!shownCells || shownCells.k !== k || shownCells.a.length !== a.length || !B.firstChild) { B.innerHTML = a.join(''); let e = B.firstElementChild; els = a.map(h => { if (!h) return null; const x = e; e = e.nextElementSibling; return x; }); }
+  else { const t = document.createElement('template'); a.forEach((h, i) => { if (h === shownCells.a[i]) return; t.innerHTML = h; const n = t.content.firstElementChild; els[i].replaceWith(n); els[i] = n; }); }
+  shownCells = { k, a };
+}
 function render(fresh) {
   const G = S.G, f = document.activeElement, kp = f && f.dataset ? f.dataset.i != null ? `#board [data-i="${f.dataset.i}"]` : f.dataset.r != null ? `#rack [data-r="${f.dataset.r}"]` : null : null;
   const c = mine() ? E.check(G, put(), D) : null; S.c = c;
-  $('scores').innerHTML = scores(); $('board').style.setProperty('--n', G.n);
-  $('board').innerHTML = boardHtml(G, { draft: mine() ? put() : S.table && S.peer || [], last: G.last, wrong: c && G.opt.check === 'live' ? c.bad.flatMap(x => x.cells) : [], fx: S.fx, hint: S.hint && S.hint.n > 1 ? S.hint.cells : null, fresh });
+  $('scores').innerHTML = scores();
+  paint(cells(G, { draft: mine() ? put() : S.table && S.peer || [], last: G.last, wrong: c && G.opt.check === 'live' ? c.bad.flatMap(x => x.cells) : [], fx: S.fx, hint: S.hint && S.hint.n > 1 ? S.hint.cells : null, fresh }));
   $('hand').innerHTML = G.phase === 'over' ? over() : hot() && !mine() || G.phase === 'hand' && shown() === G.turn && (G.undo || G.note) ? card() : rack(c);
   if (S.table) { look(); if (mine()) { const d = put(), k = JSON.stringify(d); if (k !== S.sent) { S.sent = k; Net.send(S.role === 'host' ? Object.values(S.eps)[0] : S.up, { t: 'draft', p: d }); } } else S.sent = ''; }
   net(); clock(); if (kp && document.querySelector(kp)) document.querySelector(kp).focus();
@@ -201,11 +236,11 @@ function card() {
 function rack(c) {
   const G = S.G, L = letters(), my = mine(), any = S.draft.length, live = G.opt.check === 'live', p = G.players[shown()], daily = G.opt.daily;
   let m = S.msg || (!my ? `${lastLine()}` : S.swap ? 'Tap the tiles you want to swap' : S.mode === 'freeze' ? 'Tap an empty square to freeze it' : S.mode === 'steal' ? 'Flick a tile off the top of the screen, or tap it' : S.sure ? 'Tap Pass again to skip your turn'
-    : c ? c.issue || (live && c.bad.length ? c.bad.map(x => x.w).join(', ') + (c.bad.length > 1 ? ' are' : ' is') + ' not in the dictionary' : plural(c.pts, 'point') + (c.all ? `, all seven +${E.FULL_RACK}` : '') + (c.bridge ? `, bridge +${E.BRIDGE}` : '') + (c.local.length ? `, local word +${E.LOCAL * c.local.length}` : '') + (c.dbl ? ', doubled' : ''))
+    : c ? c.issue || (live && c.bad.length ? c.bad.map(x => x.w).join(', ') + (c.bad.length > 1 ? ' are' : ' is') + ' not in the dictionary' : plural(c.pts, 'point') + (c.all ? `, all seven +${E.FULL_RACK}` : '') + (c.bridge ? `, bridge +${E.BRIDGE}` : '') + (c.local.length ? `, local word +${E.LOCAL * c.local.length}` : '') + (c.words.some(x => x.cat) ? ', category word ×2' : '') + (c.dbl ? ', doubled' : ''))
       : S.hint ? S.hint.text : S.sel >= 0 ? 'Now tap a square' : G.log.length && !daily ? lastLine() : daily ? 'Find the best play you can' : 'Your turn. ' + lastLine());
   const okk = c && !c.issue && (!live || !c.bad.length);
-  let chips = c ? c.words.map(x => `<button data-w="${x.w}" class="${live ? x.good ? 'good' : 'poor' : ''}" aria-label="${x.w}${live ? x.good ? ', valid' : ', not in the dictionary' : ''}, look it up">${live ? x.good ? '✓ ' : '✕ ' : ''}${x.w} ${x.pts}</button>`).join('') : '';
-  if (my && !any && !S.swap) chips = (G.opt.kids ? '<button data-a="hint">Hint</button>' : '') + (p.power ? `<button data-a="power" class="main">Power tile</button>` : '') + (G.dbl ? '<button class="good" disabled>Turn doubled</button>' : '') + (G.theme && !p.guessed ? '<button data-a="guess">Guess the theme</button>' : '') + (G.opt.local ? '<button data-a="local">Local words</button>' : '') + (daily ? '' : `<button data-a="log">${G.bag.length || G.bagN || 0} tiles in the bag</button>`);
+  let chips = c ? c.words.map(x => `<button data-w="${x.w}" class="${live ? x.good ? 'good' : 'poor' : ''}" aria-label="${x.w}${live ? x.good ? ', valid' : ', not in the dictionary' : ''}, look it up">${live ? x.good ? '✓ ' : '✕ ' : ''}${x.cat ? '★ ' : ''}${x.w} ${x.pts}</button>`).join('') : '';
+  if (my && !any && !S.swap) chips = (G.opt.kids ? '<button data-a="hint">Hint</button>' : p.hints > 0 || S.hint ? `<button data-a="hint">Hint ${p.hints}</button>` : '') + (p.power ? `<button data-a="power" class="main">Power tile</button>` : '') + (G.dbl ? '<button class="good" disabled>Turn doubled</button>' : '') + (G.theme && !p.guessed ? '<button data-a="guess">Guess the theme</button>' : '') + (G.lands ? '<button data-a="lands">Continents</button>' : '') + (G.opt.local ? '<button data-a="local">Local words</button>' : '') + (daily ? '' : `<button data-a="log">${G.bag.length || G.bagN || 0} tiles in the bag</button>`);
   if (!my) chips = `<button disabled>${esc(G.players[G.turn].name)}${G.players[G.turn].bot ? ' is thinking' : ' to play'}</button>`;
   const slots = S.order.map(r => S.draft.some(t => t.r === r) ? '<i></i>' : `<button class="tile${S.sel === r || S.swap && S.swap.has(r) ? ' sel' : ''}" data-r="${r}" aria-pressed="${S.sel === r || !!(S.swap && S.swap.has(r))}" aria-label="${L[r] === '_' ? 'Blank' : L[r]}, ${G.val[L[r]]} points">${L[r] === '_' ? '' : face(L[r], G.val[L[r]])}</button>`).join('');
   const off = my ? '' : 'disabled';
@@ -234,16 +269,19 @@ const doing = {
   pass() { if (!S.sure) { S.sure = true; return render(); } act({ k: 'pass' }); },
   play() { if (S.c && !S.c.issue) act({ k: 'play', t: S.draft.map(t => ({ r: t.r, i: t.i, as: t.as })) }); },
   again() { const o = S.G.opt, r = S.role; go('home'); if (o.town) return go('journey'); if (o.kind === 'boss') return startBoss(o.bossId); if (o.kind === 'ghost') return $('ghostB').click(); if (!o.daily) go(r === 'local' ? 'setup' : 'near'); },
+  lands() { const G = S.G; pop(`<h2>Continents</h2><p class="note">Whoever has the most points on a continent at the end earns ${E.LANDBONUS} extra.</p>${Object.entries(Wordlore.LANDS).map(([k, n]) => { const s = E.landLead(G, k), o = G.lands[k] || {}; return `<div class="phone"><i class="swatch l${k}"></i><b>${n}</b><span>${s >= 0 ? `<span data-nt>${esc(G.players[s].name)} ${o[s]}</span>` : Object.keys(o).length ? 'Level' : 'Open'}</span></div>`; }).join('')}<button class="main" data-shut>Back to game</button>`); },
   coach: () => openCoach(S.G), film: () => openFilm(S.G),
   local() { pop(`<h2>Local words</h2><p>Each one you play earns ${E.LOCAL} extra points.</p><div class="found">${S.G.opt.local.map(w => `<span style="color:var(--ink)">${esc(w.toLowerCase())}</span>`).join('')}</div><button class="main" data-shut>Back to game</button>`); },
   guess() { pop(`<h2>What is the hidden theme?</h2><p class="note">You get one guess. If you are right, you earn ${E.GUESS} points.</p><div class="grid2">${Object.entries(Wordlore.THEMES).map(([k, v]) => `<button data-t="${k}">${v[0]}</button>`).join('')}</div><button data-shut>Not yet</button>`, d => { if (d.t) { unpop(); act({ k: 'guess', t: d.t }); } }); },
   replay: () => window.openReplay(S.G), share: () => window.shareCard(S.G),
   showbest() { const G = S.G; G.board = G.board.map((t, i) => t && S.G.last.includes(i) ? null : t); G.top.put.forEach(t => G.board[t.i] = { l: t.l, v: G.val[t.l], g: 3 }); G.last = G.top.put.map(t => t.i); S.fx = 'pop'; render(); S.fx = null; },
   log() { const G = S.G; pop(`<h2>Moves</h2><ul class="log">${[...G.log].reverse().map(l => `<li><span>${esc(l.n)}: ${esc(l.t)}</span><b>${l.p || ''}</b></li>`).join('') || '<li class="note">No moves yet</li>'}</ul><p class="note">${plural(G.bag.length || G.bagN || 0, 'tile')} left in the bag</p><button class="main" data-shut>Back to game</button>`); },
-  hint() {
-    const G = S.G, L = letters();
-    if (!S.hint) { let b = E.moves(G, L, D.trie(G.opt, 'easy'), D).filter(m => m.put.length < 6)[0] || E.moves(G, L, D.trie(G.opt, 'medium'), D)[0]; if (!b) S.hint = { n: 1, text: 'No easy word here. Try swapping some tiles.', cells: [] }; else { const w = E.check(G, b.put, D).words[0]; S.hint = { n: 1, text: `Look for a ${w.w.length}-letter word starting with ${w.w[0]}`, cells: b.put.map(t => t.i), w: w.w }; } }
-    else if (S.hint.cells.length) { S.hint.n++; S.hint.text = S.hint.n > 2 ? `The word is ${S.hint.w}` : 'It goes in the outlined squares'; } render();
+  hint() { // first the length and first letter, then the squares; the word itself only in kids mode
+    const G = S.G, L = letters(), kids = G.opt.kids;
+    if (S.hint) { if (S.hint.cells.length) { S.hint.n++; S.hint.text = S.hint.n > 2 && kids ? `The word is ${S.hint.w}` : 'It goes in the outlined squares'; if (wide()) { z = 1; seeCell(S.hint.cells[0]); look(); } } return render(); }
+    const m = kids ? E.moves(G, L, D.trie(G.opt, 'easy'), D).filter(x => x.put.length < 6) : [], a = m.length ? m : E.moves(G, L, D.trie(G.opt, 'medium'), D), b = a[Math.min(kids ? 0 : 3, a.length - 1)];
+    if (!b) { S.hint = { n: 9, text: 'No good word here. Try swapping some tiles.', cells: [] }; return render(); }
+    const w = E.check(G, b.put, D).words[0]; S.hint = { n: 1, text: `Look for a ${w.w.length}-letter word starting with ${w.w[0]}. Tap again to see where.`, cells: b.put.map(t => t.i), w: w.w }; kids ? render() : act({ k: 'hint' });
   },
   power() {
     const G = S.G, s = shown(), others = G.players.map((p, i) => i).filter(i => E.team(G, i) !== E.team(G, s) && G.opt.mode !== 'coop');
@@ -262,7 +300,8 @@ $('board').onclick = e => {
   const b = e.target.closest('button'); if (!b || moved) return; const i = +b.dataset.i;
   if (S.table && !mine()) { Net.send(S.role === 'host' ? Object.values(S.eps)[0] : S.up, { t: 'cell', i }); return; }
   if (mine() && S.mode === 'freeze') return act({ k: 'power', p: 'freeze', i });
-  if ((S.sel < 0 || !mine()) && !b.dataset.d && !S.table) { const n = e.timeStamp; if (n - tapped < 320) { tapped = 0; return zoomAt(z > 1 ? 1 : 2, e.clientX, e.clientY); } tapped = n; }
+  if ((S.sel < 0 || !mine()) && !b.dataset.d && !S.table) { const n = e.timeStamp; if (n - tapped < 320) { tapped = 0; return zoomAt(wide() ? z > zmin() * 1.050 ? zmin() : 1 : z > 1 ? 1 : 2, e.clientX, e.clientY); } tapped = n; }
+  if (wide() && z < .6 && mine() && S.sel >= 0) return zoomAt(1, e.clientX, e.clientY);
   boardTap(i);
 };
 function boardTap(i) {
@@ -289,11 +328,12 @@ document.addEventListener('pointerdown', e => {
 document.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id) return;
   if (!drag.g) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 7) return; moved = true; feel.lift(); const g = drag.g = document.createElement('div'); g.id = 'ghost'; g.className = 'tile'; g.innerHTML = drag.b.innerHTML; g.style.width = g.style.height = Math.max(44, $('board').clientWidth / S.G.n * z * 1.1) + 'px'; document.body.append(g); drag.b.classList.add('lift'); }
+  if (wide()) { const q = $('field').getBoundingClientRect(), Y = e.clientY - drag.up; if (Y > q.top && Y < q.bottom) { if (e.clientX < q.left + 34) tx += 9; if (e.clientX > q.right - 34) tx -= 9; if (Y < q.top + 34) ty += 9; if (Y > q.bottom - 34) ty -= 9; look(); } }
   const x = e.clientX, y = e.clientY - drag.up; drag.g.style.left = x + 'px'; drag.g.style.top = y + 'px'; if (drag.to) drag.to.classList.remove('over');
   const el = document.elementFromPoint(x, y), q = el && el.closest('#board button'); drag.to = q && !S.G.board[q.dataset.i] ? q : null; if (drag.to) drag.to.classList.add('over');
 });
 function drop(e) {
-  if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; if (!d.g) return; d.g.remove(); setTimeout(() => moved = false, 60);
+  if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; if (!d.g) return; d.g.remove(); d.b.classList.remove('lift'); if (d.to) d.to.classList.remove('over'); setTimeout(() => moved = false, 60);
   if (S && S.mode === 'steal') { if (e.type !== 'pointercancel' && d.y - e.clientY > 90) return throwTile(d.r, e.clientX, e.clientY - d.up); return render(); }
   if (!S || !mine()) return S && render(); if (e.type === 'pointercancel') return render(); if (d.to) return place(d.r, +d.to.dataset.i);
   const q = document.elementFromPoint(e.clientX, e.clientY), o = q && q.closest('#rack button'); S.draft = S.draft.filter(t => t.r !== d.r); S.sel = -1;
@@ -306,17 +346,30 @@ let z = 1, tx = 0, ty = 0, tapped = 0; const fingers = new Map;
 function look() {
   if (window.tableView && tableView()) return;
   const f = $('field'), b = $('board'), mx = Math.max(0, (b.offsetWidth * z - f.clientWidth) / 2), my = Math.max(0, (b.offsetHeight * z - f.clientHeight) / 2);
-  tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty)); b.style.transform = z === 1 ? '' : `translate(${tx}px,${ty}px) scale(${z})`; $('zoomB').setAttribute('aria-label', z > 1 ? 'Show whole board' : 'Zoom board');
-  $('zoomB').innerHTML = `<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.8 10.5h5.4${z > 1 ? '' : 'M10.5 7.8v5.4'}"/></svg>`;
+  const out = z > zmin() * 1.050; tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty)); b.style.transform = z === 1 && !tx && !ty ? '' : `translate(${tx}px,${ty}px) scale(${z})`; drawMini(); $('zoomB').setAttribute('aria-label', out ? 'Show whole board' : 'Zoom board');
+  $('zoomB').innerHTML = `<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.8 10.5h5.4${out ? '' : 'M10.5 7.8v5.4'}"/></svg>`;
 }
-function fit() { z = 1; tx = ty = 0; look(); }
-function zoomAt(n, x, y) { if (S && S.table) return; const r = $('field').getBoundingClientRect(), fx = x - r.left - r.width / 2, fy = y - r.top - r.height / 2; n = Math.max(1, Math.min(3, n)); tx = fx - (fx - tx) * n / z; ty = fy - (fy - ty) * n / z; z = n; look(); }
-$('zoomB').onclick = () => { const r = $('field').getBoundingClientRect(); zoomAt(z > 1 ? 1 : 2, r.left + r.width / 2, r.top + r.height / 2); };
+const wide = () => !!S && S.G.bon.length !== S.G.n * S.G.n;
+const zmin = () => wide() && $('board').offsetWidth ? Math.min($('field').clientWidth / $('board').offsetWidth, $('field').clientHeight / $('board').offsetHeight) : 1;
+function fit() {
+  z = 1; tx = ty = 0; const b = $('board'); if (S) { const G = S.G, R = G.bon.length / G.n; b.classList.toggle('wideb', wide()); b.style.setProperty('--n', G.n); b.style.setProperty('--rows', R); $('mini').hidden = !wide(); if (wide()) seeCell(G.last.length ? G.last[G.last.length >> 1] : G.start); } look();
+}
+function seeCell(i) { const b = $('board'), n = S.G.n, R = S.G.bon.length / n; tx = -((i % n + .5) / n - .5) * b.offsetWidth * z; ty = -(((i / n | 0) + .5) / R - .5) * b.offsetHeight * z; }
+/* the little map in the corner of the world board */
+const LANDC = { 1: '#f3b7a6', 2: '#b9d99b', 3: '#b7b3ea', 4: '#f2cf7a', 5: '#f0b3cf', 6: '#93d1cb', '~': '#c3dcf0' };
+function drawMini() {
+  if (!wide() || $('mini').hidden) return; const c = $('mini'), x = c.getContext('2d'), G = S.G, n = G.n, k = 4, b = $('board'), f = $('field'); if (c.width !== n * k) { c.width = n * k; c.height = G.bon.length / n * k; } x.clearRect(0, 0, c.width, c.height);
+  G.bon.forEach((q, i) => { if (q === '#') return; const Y = i / n | 0, X = i % n; x.fillStyle = G.board[i] ? '#3b3756' : LANDC[Wordlore.WORLD[Y][X]]; x.fillRect(X * k, Y * k, k, k); });
+  const w = b.offsetWidth * z, h = b.offsetHeight * z; x.strokeStyle = '#a8324c'; x.lineWidth = 3; x.strokeRect(Math.max(1, (.5 - (f.clientWidth / 2 + tx) / w) * c.width), Math.max(1, (.5 - (f.clientHeight / 2 + ty) / h) * c.height), Math.min(c.width - 2, f.clientWidth / w * c.width), Math.min(c.height - 2, f.clientHeight / h * c.height));
+}
+{ const go1 = e => { e.stopPropagation(); if (e.type === 'pointermove' && !e.buttons) return; const r = $('mini').getBoundingClientRect(), b = $('board'); if (z < .6) z = 1; tx = -((e.clientX - r.left) / r.width - .5) * b.offsetWidth * z; ty = -((e.clientY - r.top) / r.height - .5) * b.offsetHeight * z; look(); }; $('mini').addEventListener('pointerdown', go1); $('mini').addEventListener('pointermove', go1); }
+function zoomAt(n, x, y) { if (S && S.table) return; const r = $('field').getBoundingClientRect(), fx = x - r.left - r.width / 2, fy = y - r.top - r.height / 2; n = Math.max(zmin(), Math.min(wide() ? 2 : 3, n)); tx = fx - (fx - tx) * n / z; ty = fy - (fy - ty) * n / z; z = n; look(); }
+$('zoomB').onclick = () => { const r = $('field').getBoundingClientRect(); zoomAt(...(wide() ? [z > zmin() * 1.050 ? zmin() : 1] : [z > 1 ? 1 : 2]), r.left + r.width / 2, r.top + r.height / 2); };
 $('field').addEventListener('wheel', e => { e.preventDefault(); zoomAt(z * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
 $('field').addEventListener('pointerdown', e => { if (drag && drag.g) return; if (e.isPrimary) fingers.clear(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.size > 1) { drag = null; moved = true; } });
 document.addEventListener('pointermove', e => {
   const p = fingers.get(e.pointerId); if (!p || drag) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
-  if (fingers.size === 1) { if (z === 1 || S && S.table || !moved && Math.hypot(dx, dy) < 7) return; moved = true; tx += dx; ty += dy; look(); }
+  if (fingers.size === 1) { if (z <= zmin() || S && S.table || !moved && Math.hypot(dx, dy) < 7) return; moved = true; tx += dx; ty += dy; look(); }
   else { const o = [...fingers].find(([k]) => k !== e.pointerId)[1], a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(e.clientX - o.x, e.clientY - o.y); tx += dx / 2; ty += dy / 2; zoomAt(z * b / (a || 1), (e.clientX + o.x) / 2, (e.clientY + o.y) / 2); }
   p.x = e.clientX; p.y = e.clientY;
 });
@@ -336,10 +389,10 @@ function clock() {
 
 /* ---------- menu ---------- */
 function leave() {
-  const r = S.role; pop(`<h2>Leave this game?</h2><p>${r === 'host' ? 'The other phones wait for you. Your game is saved here, or one of them can carry on without you.' : r === 'client' ? 'You can come back with Continue game.' : 'It is saved, so you can continue later.'}</p><button class="main" data-stay="1">Keep playing</button><button data-out="1">Leave</button>`, d => { unpop(); if (d.out) go('home'); });
+  const r = S.role; pop(`<h2>Leave this game?</h2><p>${r === 'host' ? 'The other phones wait for you. Your game is saved here, or one of them can carry on without you.' : r === 'client' ? 'You can come back through My games.' : 'It is saved under My games, so you can continue later.'}</p><button class="main" data-stay="1">Keep playing</button><button data-out="1">${S.G.opt.daily ? 'Leave' : 'Save and leave'}</button>`, d => { unpop(); if (d.out) go('home'); });
 }
 $('menuB').onclick = () => {
-  const G = S.G; pop(`<h2>Game menu</h2><p class="note">${LANGS[G.opt.lang]}${G.opt.lang === 'mix' ? ' languages' : ''}, ${{ solo: 'each for themselves', teams: 'two teams', coop: 'together' }[G.opt.mode]}, ${G.opt.check === 'live' ? 'live check' : 'challenge'}</p><button data-m="log">Moves and tiles left</button>${canTable() || S.table ? `<button data-m="table">${S.table ? 'Stop sharing one table' : 'Make one big table'}</button>` : ''}<button data-m="set">Colours and sound</button><button data-m="rules">Short rules</button><button data-m="out">Leave game</button><button class="main" data-shut>Back to game</button>`,
+  const G = S.G; pop(`<h2>Game menu</h2><p class="note">${LANGS[G.opt.lang]}${G.opt.lang === 'mix' ? ' languages' : ''}, ${{ solo: 'each for themselves', teams: 'two teams', coop: 'together' }[G.opt.mode]}, ${G.opt.check === 'live' ? 'live check' : 'challenge'}</p><button data-m="log">Moves and tiles left</button>${canTable() || S.table ? `<button data-m="table">${S.table ? 'Stop sharing one table' : 'Make one big table'}</button>` : ''}<button data-m="set">Colours and sound</button><button data-m="rules">Short rules</button><button data-m="out">${G.opt.daily ? 'Leave' : 'Save and leave'}</button><button class="main" data-shut>Back to game</button>`,
     d => { if (d.m === 'log') doing.log(); if (d.m === 'set') settings(); if (d.m === 'table') { unpop(); tableMenu(); } if (d.m === 'out') leave(); if (d.m === 'rules') pop(`<h2>Short rules</h2><ul style="display:grid;gap:8px"><li>Place tiles in one line, joined to a word on the board.</li><li>Every new word must be in the dictionary.</li><li>2L and 3L multiply a letter. 2W and 3W multiply the whole word. Each counts once.</li><li>All seven tiles in one turn: ${E.FULL_RACK} extra points.</li><li>A blank can be any letter but scores nothing.</li><li>The game ends when a player runs out of tiles and the bag is empty, or when everyone keeps skipping.</li></ul><button class="main" data-shut>Back to game</button>`); });
 };
 
@@ -352,7 +405,7 @@ enter.near = () => {
 };
 $('myname').oninput = e => { me.name = me.names[0] = e.target.value; saveMe(); };
 const named = () => { if (me.name.trim()) return true; $('myname').focus(); $('nearL').innerHTML = '<p class="v poor">Type your name first, so the others know who you are.</p>'; return false; };
-$('hostB').onclick = () => { if (!named()) return; near = true; lobby = { gid: Math.random().toString(36).slice(2, 8), players: [{ id: me.id, name: me.name.trim() }] }; Net.host(me.name.trim(), lobby.gid, me.id); page = 'setup'; go('setup'); };
+$('hostB').onclick = () => { if (!named() || isFull()) return; near = true; lobby = { gid: Math.random().toString(36).slice(2, 8), players: [{ id: me.id, name: me.name.trim() }] }; Net.host(me.name.trim(), lobby.gid, me.id); page = 'setup'; go('setup'); };
 $('joinB').onclick = () => { if (!named()) return; joining = {}; Net.find(me.name.trim(), '', me.id); $('nearB').hidden = true; drawFound(); };
 function drawFound() {
   if (page !== 'near' || !joining) return; const l = Object.entries(seen);
@@ -360,9 +413,9 @@ function drawFound() {
     : (l.length ? l.map(([ep, x]) => `<div class="phone"><b>${esc(x.name)}'s game</b><button class="main" data-ep="${esc(ep)}">Join</button></div>`).join('') : '') + `<div class="phone"><i class="pulse"></i><span class="note">${esc(joining.note || 'Looking for games. Hold the phones close together.')}</span></div>`;
 }
 $('nearL').onclick = e => { const ep = e.target.dataset.ep; if (ep) { joining.note = 'Connecting to ' + seen[ep].name; Net.ask(ep); drawFound(); } };
-function sendLobby() { if (!lobby) return; const o = me.opts, about = `${LANGS[o.lang]}${o.lang === 'mix' ? ' languages' : ''}, ${o.kids ? 'kids board' : SHAPES[o.shape].toLowerCase() + ' board'}, ${{ solo: 'each for themselves', teams: 'two teams', coop: 'together' }[o.mode]}${o.powers ? ', power tiles' : ''}${o.blitz ? ', 60-second turns' : ''}`; lobby.players.forEach(p => p.ep && Net.send(p.ep, { t: 'lobby', host: lobby.players[0].name, players: lobby.players.map(q => ({ name: q.name })), about })); }
+function sendLobby() { if (!lobby) return; const o = me.opts, about = `${LANGS[o.lang]}${o.lang === 'mix' ? ' languages' : ''}, ${o.kids ? 'kids board' : SHAPES[o.shape].toLowerCase() + ' board'}, ${{ solo: 'each for themselves', teams: 'two teams', coop: 'together' }[o.mode]}${o.cat ? ', ' + Wordlore.CATS[o.cat].n : ''}${o.powers ? ', power tiles' : ''}${o.blitz ? ', 60-second turns' : ''}`; lobby.players.forEach(p => p.ep && Net.send(p.ep, { t: 'lobby', host: lobby.players[0].name, players: lobby.players.map(q => ({ name: q.name })), about })); }
 // only accept a game from another phone when every part has the expected shape
-const sound = g => !!g && g.v === 2 && g.n > 4 && g.n < 16 && Number.isInteger(g.n) && Array.isArray(g.board) && g.board.length === g.n * g.n && g.board.every(t => !t || /^[A-Z]$/.test(t.l) && Number.isFinite(t.v)) && Array.isArray(g.bon) && g.bon.every(b => /^[.#dtDT]$/.test(b)) && Object.values(g.val).every(Number.isFinite) && Array.isArray(g.players) && g.players.length < 5 && g.players.every(p => Number.isFinite(p.score) && p.rack.every(l => /^[A-Z_?]$/.test(l))) && ['solo', 'teams', 'coop'].includes(g.opt.mode) && ['en', 'af', 'mix'].includes(g.opt.lang) && Number.isFinite(g.target) && !g.opt.daily;
+const sound = g => !!g && g.v === 2 && g.n > 4 && g.n < 60 && Number.isInteger(g.n) && Array.isArray(g.board) && g.board.length % g.n === 0 && g.board.length === g.bon.length && (g.board.length === g.n * g.n && g.n < 16 || g.n === Wordlore.WORLD[0].length && g.board.length === g.n * Wordlore.WORLD.length) && (!g.opt.cat || !!Wordlore.CATS[g.opt.cat]) && (!g.lands || Object.values(g.lands).every(o => Object.values(o).every(Number.isFinite))) && g.board.every(t => !t || /^[A-Z]$/.test(t.l) && Number.isFinite(t.v)) && Array.isArray(g.bon) && g.bon.every(b => /^[.#~dtDT]$/.test(b)) && Object.values(g.val).every(Number.isFinite) && Array.isArray(g.players) && g.players.length < 5 && g.players.every(p => Number.isFinite(p.score) && Number.isFinite(p.hints || 0) && p.rack.every(l => /^[A-Z_?]$/.test(l))) && ['solo', 'teams', 'coop'].includes(g.opt.mode) && ['en', 'af', 'mix'].includes(g.opt.lang) && Number.isFinite(g.target) && !g.opt.daily;
 const stateFor = (s, bk) => ({ t: 'state', g: E.view(S.G, s), seat: s, bk });
 function broadcast() { const bk = pack(S.G); for (const s in S.eps) if (Net.links.has(S.eps[s])) Net.send(S.eps[s], stateFor(+s, bk)); }
 Object.assign(Net.on, {
@@ -375,7 +428,7 @@ Object.assign(Net.on, {
     pop(`<h2>${joining ? 'Join ' + esc(x.name) + '?' : esc(x.name) + ' wants to join'}</h2><p>Check that both phones show this number:</p><p class="code">${esc(code)}</p><div class="two"><button data-n="1">No</button><button class="main" data-y="1">${joining ? 'Yes, join' : 'Yes, let in'}</button></div>`, d => { unpop(); if (d.y) Net.accept(ep); else { Net.reject(ep); if (joining) { joining.note = ''; drawFound(); } } });
   },
   on(ep) {
-    if (joining || S && S.lost) { if (joining) { joining.up = ep; joining.host = (seen[ep] || {}).name || 'Host'; } else { S.up = ep; } Net.quiet(); Net.send(ep, { t: 'hello', ver: 2, id: me.id, name: (me.name || 'Player').trim().slice(0, 14) }); }
+    if (joining || S && S.lost) { if (joining) { joining.up = ep; joining.host = (seen[ep] || {}).name || 'Host'; } else { S.up = ep; } Net.quiet(); Net.send(ep, { t: 'hello', ver: 3, id: me.id, name: (me.name || 'Player').trim().slice(0, 14) }); }
   },
   no(ep) { unpop(); if (joining) { joining.note = 'That did not connect. Try again.'; drawFound(); } if (S) S.asked = false; },
   off(ep) {
@@ -388,7 +441,7 @@ Object.assign(Net.on, {
   msg(ep, m) {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') {
-      if (m.ver !== 2) { tell('Different versions', 'Install the same version of Wordlay on both phones, then try again.'); return Net.drop(ep); }
+      if (m.ver !== 3) { tell('Different versions', 'Install the same version of Wordlay on both phones, then try again.'); return Net.drop(ep); }
       const id = String(m.id || ''), name = String(m.name || 'Player').slice(0, 14);
       if (S && S.role === 'host') { const s = S.G.players.findIndex(p => p.id && p.id === id); if (s < 0 || s === S.seat) return Net.drop(ep); S.eps[s] = ep; S.away.delete(s); if (S.sub && S.sub.has(s)) { S.sub.delete(s); S.G.players[s].bot = ''; } changed(true); return; }
       if (lobby) { if (lobby.players.length > 3 || lobby.players.some(p => p.id === id)) return Net.drop(ep); lobby.players.push({ id, name, ep }); feel.tap(); drawSetup(); } return;
@@ -435,9 +488,11 @@ function search() {
   const w = $('look').value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), f = $('found'), G = S && page === 'game' ? S.G : null, B = G ? { en: 1, af: 2, mix: 3 }[G.opt.lang] : 3;
   if (!w) return void (f.innerHTML = '<p class="note">Each letter you type is checked straight away. Type ê, ë and ô as e and o.</p>');
   if (!/^[a-z]+$/.test(w)) return void (f.innerHTML = '<p class="v poor">Use letters only</p>');
-  const g = D.lg(w), ok = g & B && !(G && G.opt.kids && D.crude.has(w)), st = [...new Set([1, 2].filter(b => b & B).flatMap(b => starts(D.lists[b === 1 ? 'en' : 'af'], w, B === 3 ? 6 : 12)))], soon = w.length < 2 || st.length;
-  let h = `<p class="v ${ok ? 'good' : soon ? '' : 'poor'}">${ok ? `✓ ${w} is valid in ${g === 3 && B === 3 ? 'English and Afrikaans' : g & B & 1 ? 'English' : 'Afrikaans'}` : soon ? w + ' is not a word yet, keep typing' : `✕ ${w} is not in the dictionary`}</p>`;
-  if (ok) for (const [b, l] of [[1, 'en'], [2, 'af']]) if (g & B & b) { const m = meaning(l, w); h += m.length ? `<div>${B === 3 && g === 3 || m[0].w !== w ? `<h3>${B === 3 && g === 3 ? LANGS[l] : ''}${m[0].w !== w ? ' from ' + m[0].w : ''}</h3>` : ''}<ul>${m.map(x => `<li><span class="note">${x.k}</span> ${esc(x.m)}</li>`).join('')}</ul></div>` : notes[l] === 'wait' ? '<p class="note">Loading meanings</p>' : `<p><span class="note">No ${LANGS[l]} meaning stored.</span> <a href="https://en.wiktionary.org/wiki/${w}" target="_blank" rel="noopener">Look online</a></p>`; }
+  const cat = G && G.opt.cat, nameHit = cat && Wordlore.catNames[cat].has(w), inCat = cat && Wordlore.catSet(cat, G.opt.lang).has(w);
+  const g = D.lg(w), ok = (g & B || nameHit) && !(G && G.opt.kids && D.crude.has(w)), st = [...new Set([1, 2].filter(b => b & B).flatMap(b => starts(D.lists[b === 1 ? 'en' : 'af'], w, B === 3 ? 6 : 12)))], soon = w.length < 2 || st.length;
+  let h = `<p class="v ${ok ? 'good' : soon ? '' : 'poor'}">${ok && !(g & B) ? `✓ ${w} is allowed in this category` : ok ? `✓ ${w} is valid in ${g === 3 && B === 3 ? 'English and Afrikaans' : g & B & 1 ? 'English' : 'Afrikaans'}` : soon ? w + ' is not a word yet, keep typing' : `✕ ${w} is not in the dictionary`}</p>`;
+  if (ok && inCat) h += '<p class="note">★ This word fits the category and scores double.</p>';
+  if (ok) for (const [b, l] of [[1, 'en'], [2, 'af']]) if (g & B & b) { const m = meaning(l, w); h += m.length ? `<div>${B === 3 && g === 3 || m[0].w !== w ? `<h3>${B === 3 && g === 3 ? LANGS[l] : ''}${m[0].w !== w ? ' from ' + m[0].w : ''}</h3>` : ''}<ul>${m.map(x => `<li><span class="note">${x.k}</span> <span class="m">${esc(x.m)}</span></li>`).join('')}</ul></div>` : notes[l] === 'wait' ? '<p class="note">Loading meanings</p>' : `<p><span class="note">No ${LANGS[l]} meaning stored.</span> <a href="https://en.wiktionary.org/wiki/${w}" target="_blank" rel="noopener">Look online</a></p>`; }
   if (ok && Wordlore.STORIES[w]) h += `<div class="v" style="background:var(--on);font-weight:500"><strong>Word story</strong><br>${esc(Wordlore.STORIES[w])}</div>`;
   if (!ok && w.length > 1) h += chipsOf('Did you mean', spell(w, B)); f.innerHTML = h + chipsOf('Words starting with ' + w, st); f.scrollTop = 0;
 }
@@ -457,5 +512,5 @@ async function boot() {
     el.textContent = `${src.en.length.toLocaleString('en-ZA')} English and ${src.af.length.toLocaleString('en-ZA')} Afrikaans words ready`;
   } catch (e) { el.innerHTML = 'The dictionaries did not load. <button id="retry">Try again</button>'; $('retry').onclick = boot; }
   if (page === 'home') enter.home();
-  if (D && !me.seen) { me.seen = 1; saveMe(); pop('<h2>Welcome to Wordlay</h2><p>New to word games? A short guide shows you how to play in about two minutes.</p><button class="main" data-r="1">Show me how</button><button data-shut>I know how to play</button>', d => { if (d.r) { unpop(); go('rules'); } }); }
+  if (D && !me.seen) { me.seen = 1; saveMe(); pop('<h2>Welcome to Wordlay</h2><p>New to word games? A short guide shows you how to play in about two minutes.</p><button class="main" data-r="1">Show me how</button><button data-shut>I know how to play</button>' + (I18n.lang === 'en' ? '<button data-af="1" data-nt>Wys die app in Afrikaans</button>' : ''), d => { if (d.r) { unpop(); go('rules'); } if (d.af) setUi('af'); }); }
 }
