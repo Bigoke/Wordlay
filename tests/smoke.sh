@@ -25,6 +25,7 @@ PY
 }
 {
 adb shell settings put global hide_error_dialogs 1
+adb shell wm density 524 # as wide as an enlarged phone display
 adb install -r out/Wordlay.apk
 adb logcat -c
 adb shell am start -W -n $APP/.MainActivity
@@ -32,7 +33,7 @@ sleep 15; shot 1-start
 tap "I know how to play"; shot 2-home
 tap "Play on this phone"; tap "Start game"; sleep 3; shot 3-game
 adb shell input keyevent 4; sleep 2; shot 4-back; tap "Save and leave"
-tap "Play on this phone"; tap "World map"; shot 4a-setup; tap "Start game"; sleep 4; shot 4a-world; tap "Hint 2"; shot 4a-hint; adb shell input keyevent 4; sleep 2; tap "Save and leave"; tap "My games, 2 saved"; shot 4a-games; adb shell input keyevent 4; sleep 2; tap "Settings"; tap "Afrikaans"; shot 4a-af; tap "Klaar"; shot 4a-afhome; tap "Instellings"; tap "English"; tap "Done"; tap "Journey north"; shot 4b-journey; tap "Cape Point"; tap "Play"; sleep 3; shot 4c-town; adb shell input keyevent 4; sleep 2; tap "Save and leave"
+tap "Play on this phone"; tap "World map"; shot 4a-setup; tap "Start game"; sleep 4; shot 4a-world; tap "Hint 2"; shot 4a-hint; adb shell input keyevent 4; sleep 2; tap "Save and leave"; tap "My games, 2 saved"; shot 4a-games; adb shell input keyevent 4; sleep 2; tap "Settings"; tap "Afrikaans"; shot 4a-af; tap "Klaar"; shot 4a-afhome; tap "Speel verder"; sleep 3; shot 4a-afworld; adb shell input keyevent 4; sleep 2; tap "Stoor en verlaat"; tap "Instellings"; tap "English"; tap "Done"; tap "Journey north"; shot 4b-journey; tap "Cape Point"; tap "Play"; sleep 3; shot 4c-town; adb shell input keyevent 4; sleep 2; tap "Save and leave"
 tap "Play phone to phone"
 tap "Your name"; adb shell input text Anna; sleep 1; adb shell input keyevent 111; sleep 1; shot 5-name
 tap "Host a game"; shot 6-permission; tap "Allow"; sleep 4; shot 7-lobby

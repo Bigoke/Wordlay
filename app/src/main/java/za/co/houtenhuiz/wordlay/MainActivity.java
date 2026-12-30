@@ -148,6 +148,12 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> { if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); });
         }
 
+        /** Matches the strips behind the status and gesture bars to the chosen colours. */
+        @JavascriptInterface public void tint(String colour) {
+            if (colour == null || !colour.matches("#[0-9a-fA-F]{6}")) return;
+            runOnUiThread(() -> { if (web != null && web.getParent() != null) ((View) web.getParent()).setBackgroundColor(Color.parseColor(colour)); });
+        }
+
         @JavascriptInterface public void buzz(int ms) {
             Vibrator v = getSystemService(Vibrator.class);
             if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(Math.max(1, Math.min(200, ms)), VibrationEffect.DEFAULT_AMPLITUDE));

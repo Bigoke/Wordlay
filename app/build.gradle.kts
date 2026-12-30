@@ -14,7 +14,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = build
-        versionName = "1.2.$build"
+        versionName = "1.3.$build"
     }
     signingConfigs {
         if (hasStudioKey) create("studio") {

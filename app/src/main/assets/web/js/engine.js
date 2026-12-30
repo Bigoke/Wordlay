@@ -36,10 +36,10 @@ function layout(shape, seed) {
   const r = rng(seed);
   if (shape === 'classic') return { n: 11, start: 60, bon: [...Array(121)].map((_, i) => { const y = i / 11 | 0, x = i % 11; return QUARTER[y > 5 ? 10 - y : y][x > 5 ? 10 - x : x]; }) };
   if (shape === 'world') { // the only board that is not square
-    const M = root.Wordlore.WORLD, n = M[0].length, bon = M.join('').split('').map(c => c === '#' || c === '~' ? c : '.'), start = 22 * n + 28, land = bon.map((c, i) => c === '.' ? i : -1).filter(i => i >= 0);
+    const M = root.Wordlore.WORLD, n = M[0].length, bon = M.join('').split('').map(c => c === '#' || c === '~' ? c : '.'), starts = root.Wordlore.STARTS, start = starts[3], land = bon.map((c, i) => c === '.' ? i : -1).filter(i => i >= 0);
     const near = (i, k) => [1, -1, n, -n, n + 1, n - 1, 1 - n, -n - 1].some(d => k.includes(bon[i + d] || '#'));
-    for (const [b, k] of [['T', 16], ['D', 40], ['t', 44], ['d', 60]]) for (let left = k, tries = 0; left && tries < 4000; tries++) { const i = land[r() * land.length | 0]; if (bon[i] !== '.' || i === start || near(i, 'TDtd') && tries < 2500) continue; bon[i] = b; left--; }
-    bon[start] = 'D'; return { n, start, bon };
+    for (const [b, k] of [['T', 16], ['D', 40], ['t', 44], ['d', 60]]) for (let left = k, tries = 0; left && tries < 4000; tries++) { const i = land[r() * land.length | 0]; if (bon[i] !== '.' || starts.includes(i) || near(i, 'TDtd') && tries < 2500) continue; bon[i] = b; left--; }
+    starts.forEach(i => bon[i] = 'D'); return { n, start, starts, bon };
   }
   const n = shape === 'sa' ? 13 : shape === 'kids' ? 9 : 11, mid = n >> 1;
   const open = (y, x) => shape === 'ring' ? (d => d < 5.9 && d > 1.5)(Math.hypot(y - 5, x - 5)) : MASK[shape] ? MASK[shape][y][x] === '#' : true;
@@ -95,6 +95,8 @@ function trie(ws, cat) { // first-child / next-sibling arrays keep 340 000 words
 }
 
 /* ---------- scoring one move ---------- */
+// squares where a new play area may begin: one star, or one on every continent of the world map
+const openStars = G => (G.starts || [G.start]).filter(i => !G.board[i]);
 const frozenAt = G => G.frozen && G.turnNo < G.frozen.until ? G.frozen.i : -1;
 // put: [{i, l, b}] with l an upper-case letter and b true for a blank
 function check(G, put, D) {
@@ -113,8 +115,9 @@ function check(G, put, D) {
   };
   const runs = [...new Map(pos.flatMap(i => [run(i, step), run(i, step === 1 ? n : 1)]).filter(r => r.length > 1).map(r => [r.join(), r])).values()];
   if (!issue) {
-    if (board.every(x => !x)) issue = !at.has(G.start) ? 'The first word must cover the star' : pos.length < 2 ? 'The first word needs at least two letters' : '';
-    else if (!runs.some(r => r.some(i => board[i]))) issue = 'Connect to a word on the board';
+    const free = openStars(G), onStar = free.some(i => at.has(i));
+    if (board.every(x => !x)) issue = !onStar ? G.starts ? 'The first word must cover a star' : 'The first word must cover the star' : pos.length < 2 ? 'The first word needs at least two letters' : '';
+    else if (!runs.some(r => r.some(i => board[i])) && !(G.starts && onStar && pos.length > 1)) issue = G.starts && free.length ? 'Connect to a word, or start on an open star' : 'Connect to a word on the board';
   }
   let bridge = false; const local = [];
   const words = runs.map(r => {
@@ -136,7 +139,7 @@ function check(G, put, D) {
 function moves(G, rack, T, D, keep = 200) {
   const { n, bon, board, val, opt } = G, fz = frozenAt(G), cnt = new Int8Array(27), N = board.length, rows = N / n;
   rack.forEach(l => cnt[l === '_' ? 26 : l.charCodeAt(0) - 65]++);
-  const V = [...Array(26)].map((_, i) => val[String.fromCharCode(65 + i)] || 0), blankBoard = board.every(x => !x);
+  const V = [...Array(26)].map((_, i) => val[String.fromCharCode(65 + i)] || 0), blankBoard = board.every(x => !x), stars = new Set(blankBoard || G.starts ? openStars(G) : []);
   const open = i => bon[i] !== '#';
   let out = [], floor = -1; const put = [];
   for (const dir of [1, n]) {
@@ -145,7 +148,7 @@ function moves(G, rack, T, D, keep = 200) {
     const mask = new Int32Array(N).fill(ALL), xs = new Int16Array(N).fill(-1), anchor = new Uint8Array(N);
     for (let i = 0; i < N; i++) {
       if (board[i] || !open(i)) continue;
-      if (blankBoard ? i === G.start : [1, -1, n, -n].some(s => { const j = near(i, s); return j >= 0 && board[j]; })) anchor[i] = 1;
+      if (stars.has(i) || !blankBoard && [1, -1, n, -n].some(s => { const j = near(i, s); return j >= 0 && board[j]; })) anchor[i] = 1;
       let a = '', b = '', sum = 0;
       for (let j = near(i, -o); j >= 0 && board[j]; j = near(j, -o)) { a = board[j].l + a; sum += board[j].v; }
       for (let j = near(i, o); j >= 0 && board[j]; j = near(j, o)) { b += board[j].l; sum += board[j].v; }
@@ -249,7 +252,7 @@ function act(G, s, a, D) {
     let thrown = null;
     if (!p.power) return 'You have used your power tile';
     if (a.p === 'double') G.dbl = true;
-    else if (a.p === 'freeze') { if (G.board[a.i] || G.bon[a.i] === '#' || a.i === G.start && G.board.every(x => !x)) return 'Choose an empty square, but not the opening star'; G.frozen = { i: a.i, until: G.turnNo + G.players.length }; }
+    else if (a.p === 'freeze') { if (G.board[a.i] || G.bon[a.i] === '#' || (G.starts || G.board.every(x => !x)) && openStars(G).includes(a.i)) return 'Choose an empty square, but not the opening star'; G.frozen = { i: a.i, until: G.turnNo + G.players.length }; }
     else if (a.p === 'steal') {
       const q = G.players[a.to]; if (!q || team(G, a.to) === team(G, s) || !q.rack.length || !p.rack[a.r]) return 'Choose another player';
       const j = Math.random() * q.rack.length | 0; thrown = { to: a.to, l: p.rack[a.r] }; [p.rack[a.r], q.rack[j]] = [q.rack[j], p.rack[a.r]];
@@ -267,7 +270,8 @@ function act(G, s, a, D) {
     p.rack = p.rack.filter((_, i) => !seen.has(i)); p.score += c.pts; draw(G, p); G.last = put.map(t => t.i); G.idle = 0; G.note = '';
     const fits = G.theme ? c.words.filter(x => x.good && root.Wordlore.themes[G.theme].has(x.w.toLowerCase())).length : 0; p.score += fits * THEME;
     log(G, s, c.words.map(x => x.w).join(', ') + (c.bridge ? ', language bridge' : '') + (c.dbl ? ', doubled' : '') + (c.words.some(x => x.cat) ? ', category word' : '') + (c.local.length ? ', local word' : '') + (fits ? ', fits the hidden theme' : ''), c.pts + fits * THEME, c.bridge ? 'bridge' : 'play', c.words.map(x => ({ w: x.w, p: x.pts, g: x.g })));
-    if (G.lands) { const cn = {}; c.words[0].cells.forEach(i => { const k = root.Wordlore.WORLD[i / G.n | 0][i % G.n]; if (k > 0) cn[k] = (cn[k] || 0) + 1; }); const k = Object.keys(cn).sort((a, b) => cn[b] - cn[a])[0]; if (k) { const o = G.lands[k] = G.lands[k] || {}; o[s] = (o[s] || 0) + c.pts; } }
+    if (G.lands) { const cn = {}; c.words[0].cells.forEach(i => { const k = root.Wordlore.WORLD[i / G.n | 0][i % G.n]; if (k > 0) cn[k] = (cn[k] || 0) + 1; }); const k = Object.keys(cn).sort((a, b) => cn[b] - cn[a])[0]; const pc = {}; put.forEach(t => { const w = root.Wordlore.placeAt(t.i % G.n, t.i / G.n | 0); pc[w] = (pc[w] || 0) + 1; }); G.log[G.log.length - 1].t += ', in ' + Object.keys(pc).sort((a, b) => pc[b] - pc[a])[0];
+      if (k) { const o = G.lands[k] = G.lands[k] || {}; o[s] = (o[s] || 0) + c.pts; } }
     G.undo = before ? { before, by: s, bad: c.bad.map(x => x.w) } : null;
     if (G.opt.daily) { G.phase = 'over'; G.won = []; return ''; }
     if (G.target && !G.opt.full && sum(G) >= G.target && !G.undo) { finish(G); return ''; }
@@ -322,7 +326,7 @@ function* replaySteps(G, D) { // the best play that was possible at each turn
   }
 }
 const replay = (G, D) => [...replaySteps(G, D)];
-root.Engine = { rng, shuffle, layout, tiles, makeDict, check, moves, best, newGame, act, view, bot, daily, replay, replaySteps, landLead, team, total, sum, frozenAt, FULL_RACK, BRIDGE, LOCAL, THEME, GUESS, LANDBONUS };
+root.Engine = { rng, shuffle, layout, tiles, makeDict, check, moves, best, newGame, act, view, bot, daily, replay, replaySteps, landLead, team, total, sum, frozenAt, openStars, FULL_RACK, BRIDGE, LOCAL, THEME, GUESS, LANDBONUS };
 if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) {
   let D; root.onmessage = e => { const { id, fn, a } = e.data; let r = null, err = '';
     try { if (fn === 'dict') D = makeDict(a[0]); else r = root.Engine[fn](...a, D); } catch (x) { err = String(x); } root.postMessage({ id, r, err }); };

@@ -92,6 +92,7 @@ input[type=text],input[type=search]{width:100%;min-height:48px;border:0;border-r
 
 /* dialogs */
 dialog{border:0;border-radius:22px;background:var(--bg);color:var(--ink);padding:20px;width:min(94vw,440px);max-height:88%;overflow:auto}
+dialog[open]>*{flex:none}
 dialog[open]{display:flex;flex-direction:column;gap:14px}dialog::backdrop{background:#3b375666}
 #letters{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}#letters button{padding:0}
 #words2{height:min(88%,580px)}#words2>*{flex:none}#found{flex:1!important;overflow:auto;display:grid;align-content:start;gap:12px}
@@ -150,3 +151,15 @@ dialog[open]{display:flex;flex-direction:column;gap:14px}dialog::backdrop{backgr
 .swatch{width:22px;height:22px;border-radius:6px;flex:none}
 .pan{overflow:auto;height:56vh;position:relative;touch-action:pan-x pan-y}.pan .board>*{touch-action:pan-x pan-y}
 #field{grid-template:100%/100%}
+
+/* narrow and enlarged screens: buttons share the space by the length of their words */
+button{line-height:1.200;padding-block:4px}
+.grid3,.grid2{display:flex;flex-wrap:wrap}.grid3 button,.grid2 button{flex:1 1 auto;padding:4px 14px;white-space:nowrap}
+#acts{display:flex}#acts button{flex:1 1 auto;padding:4px 9px;white-space:nowrap}#acts .main{flex:2 1 auto}
+#words{flex-wrap:wrap;overflow:visible;justify-content:center}#words button{min-height:40px;padding:4px 14px}
+.badges li,.cards div,.town span,.nums span,.sg span{overflow-wrap:break-word;hyphens:auto}
+#place{position:absolute;left:144px;right:auto;top:8px;max-width:calc(100% - 152px);min-height:44px;z-index:1;display:block;text-align:left;padding:6px 12px;border-radius:10px;background:#fff;box-shadow:0 0 0 2px var(--edge);line-height:1.250;font-size:13.500px;font-weight:500}
+#place b{display:block;font-size:16px}#place span{display:block}
+button.phone{width:100%;text-align:left;font-weight:500}
+@media (max-width:380px){.seat button{min-width:96px;padding:4px 10px;font-size:15px}.seg button{padding:4px 9px}.shapes button{font-size:12.500px}.town{gap:10px;padding:12px 14px}.town svg{width:84px;height:84px}.town b{font-size:19px}#scores div{padding:4px 6px}#top .icon{width:36px}#top{padding-left:6px}.big{gap:12px;font-size:17px;padding-inline:12px}.lg{font-size:15px}.hbar{grid-template-columns:78px minmax(0,1fr) 40px}#over4 button{font-size:15px;padding-inline:6px}#mini{width:104px}#place{left:120px;max-width:calc(100% - 128px)}}
+#words{align-content:center;align-items:center}

@@ -18,7 +18,7 @@ let D = null, S = null, page = 'home', lobby = null, near = false;
 
 /* ---------- look, sound, touch ---------- */
 const LOOKS = { '': 'Lavender', jacaranda: 'Jacaranda', karoo: 'Karoo sunset', cape: 'Cape sea', sunflower: 'Free State', season: 'By season' };
-function applyLook() { const m = new Date().getMonth(), l = me.look === 'season' ? m > 7 && m < 11 ? 'jacaranda' : m === 11 || m === 0 ? 'cape' : m < 4 ? 'sunflower' : 'karoo' : me.look; l ? document.documentElement.dataset.look = l : delete document.documentElement.dataset.look; }
+function applyLook() { const m = new Date().getMonth(), l = me.look === 'season' ? m > 7 && m < 11 ? 'jacaranda' : m === 11 || m === 0 ? 'cape' : m < 4 ? 'sunflower' : 'karoo' : me.look; l ? document.documentElement.dataset.look = l : delete document.documentElement.dataset.look; try { window.WordlayPhone && WordlayPhone.tint && WordlayPhone.tint(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()); } catch (e) { } }
 applyLook();
 let ac = null;
 function tone(f, at = 0, len = .08, vol = .12, type = 'triangle') {
@@ -104,7 +104,7 @@ function optsHtml(o) {
   const sw = (k, t, x) => `<button class="sw" data-k="${k}" aria-pressed="${!!o[k]}"><span>${t}<small>${x}</small></span><i></i></button>`;
   return `<div class="group"><h3>Words in</h3>${seg('lang', LANGS)}${o.lang === 'mix' ? `<p class="note">Link an English word to an Afrikaans one for ${E.BRIDGE} extra points.</p>` : ''}</div>
   <div class="group"><h3>Play as</h3>${seg('mode', { solo: 'Each for themselves', teams: 'Two teams', coop: 'Together' })}<p class="note">${{ solo: 'Highest score wins.', teams: 'Players 1 and 3 against players 2 and 4.', coop: 'Everyone works towards one target score before the tiles run out.' }[o.mode]}</p></div>
-  ${o.kids ? '' : `<div class="group"><h3>Board</h3><div class="shapes">${Object.keys(SHAPES).map(s => `<button data-k="shape" data-v="${s}" aria-pressed="${o.shape === s}">${thumb(s)}${SHAPES[s]}</button>`).join('')}</div>${o.shape === 'world' ? `<div class="seg">${[[2, 'Short, 45 minutes'], [5, 'Full, 2 hours or more']].map(([v, t]) => `<button data-bag="${v}" aria-pressed="${o.bag === v}">${t}</button>`).join('')}</div><p class="note">The full game has five times the normal letters. Lead a continent at the end for ${E.LANDBONUS} extra points.</p>` : ''}</div>`}
+  ${o.kids ? '' : `<div class="group"><h3>Board</h3><div class="shapes">${Object.keys(SHAPES).map(s => `<button data-k="shape" data-v="${s}" aria-pressed="${o.shape === s}">${thumb(s)}${SHAPES[s]}</button>`).join('')}</div>${o.shape === 'world' ? `<div class="seg">${[[2, 'Short, 45 minutes'], [5, 'Full, 2 hours or more']].map(([v, t]) => `<button data-bag="${v}" aria-pressed="${o.bag === v}">${t}</button>`).join('')}</div><p class="note">The full game has five times the normal letters. Every continent has its own starting star. Lead a continent at the end for ${E.LANDBONUS} extra points.</p>` : ''}</div>`}
   <div class="group"><h3>Word category</h3><div class="cats">${[['', 'None']].concat(Object.entries(Wordlore.CATS).map(([k, c]) => [k, c.n])).map(([k, n]) => `<button data-cat="${k}" aria-pressed="${(o.cat || '') === k}">${n}</button>`).join('')}</div>${o.cat ? '<p class="note">All words are allowed. Words that fit the category score double, and well-known names count too.</p>' : ''}</div>
   <div class="group"><h3>Hints for each player</h3>${o.kids ? '<p class="note">Hints are unlimited in kids mode.</p>' : `<div class="seg">${[[0, 'None'], [2, '2'], [5, '5']].map(([v, t]) => `<button data-h="${v}" aria-pressed="${o.hints === v}">${t}</button>`).join('')}</div>`}</div>
   <div class="group"><h3>Word check</h3>${seg('check', { live: 'Live check', challenge: 'Challenge' })}<p class="note">${o.check === 'live' ? 'Every word is checked before you can play it.' : 'Words are not checked, so you can bluff. The next player may challenge.'}</p></div>
@@ -145,6 +145,7 @@ $('start').onclick = () => {
 /* ---------- playing ---------- */
 // S.role: local (this phone runs everything), host (runs it for the other phones), client (shows what the host sends)
 function begin(G, role, seat, bk, eps) {
+  if (G.lands && !G.starts) G.starts = Wordlore.STARTS.slice(); // world games saved before every continent had a star
   const humans = G.players.map((p, i) => p.bot ? -1 : i).filter(i => i >= 0);
   S = { G, role, seat: role === 'local' ? humans.length === 1 ? humans[0] : null : seat, eps: eps || {}, away: new Set, bk, draft: [], order: [], sel: -1, swap: null, mode: '', sure: false, seen: G.log.length, fx: null, hint: null, msg: '', key: '' };
   if (role === 'host' && !eps) { humans.forEach(i => i !== seat && S.away.add(i)); if (Net.ready) Net.host(me.name || 'Player', G.gid, me.id); }
@@ -159,7 +160,7 @@ const letters = () => S.G.players[shown()].rack;
 const put = () => S.draft.map(t => { const l = letters()[t.r]; return { i: t.i, l: l === '_' ? t.as : l, b: l === '_' }; });
 const pack = G => btoa(unescape(encodeURIComponent(JSON.stringify(G)))).split('').reverse().join('');
 const unpack = s => JSON.parse(decodeURIComponent(escape(atob(s.split('').reverse().join('')))));
-function reset() { S.draft = []; S.sel = -1; S.swap = null; S.mode = ''; S.sure = false; S.hint = null; S.msg = ''; }
+function reset() { S.draft = []; S.sel = -1; S.swap = null; S.mode = ''; S.sure = false; S.hint = null; S.msg = ''; S.peek = null; }
 function act(a, s = S.G.turn) {
   if (!boss()) { if (S.lost) return; Net.send(S.up, { t: 'act', a }); return; }
   const err = E.act(S.G, s, a, D);
@@ -199,7 +200,7 @@ function cells(G, o = {}) {
     if (t) { const f = o.fx === 'wave' && !wide ? ' wave' : o.fx && last.includes(i) ? ' pop' : '', d = f ? ` style="${ga ? ga + ';' : ''}animation-delay:${Math.round(Math.hypot(y - (mid / G.n | 0), x - mid % G.n) * 55)}ms"` : sg; return `<button data-i="${i}" class="tile${last.includes(i) ? ' last' : ''}${bad}${f}"${d} aria-label="${tr(`${t.l}, ${w}`)}">${face(t.l, t.v)}</button>`; }
     if (m) return `<button data-i="${i}" data-d="1" class="tile draft${bad}${o.fresh === i ? ' pop' : ''}"${sg} aria-label="${tr(`Your ${m.l}, ${w}, tap to take back`)}">${face(m.l, m.b ? 0 : G.val[m.l])}</button>`;
     const b = G.bon[i], c = (b === '~' ? 'sea' : b !== '.' ? b : wide ? 'l' + W[y][x] : '') + (i === ice ? ' ice' : '') + (o.hint && o.hint.includes(i) ? ' hint' : '') + (o.fx === 'wave' && !wide ? ' wave' : '');
-    return `<button data-i="${i}" class="${c}"${o.fx === 'wave' && !wide ? ` style="animation-delay:${Math.round(Math.hypot(y - (mid / G.n | 0), x - mid % G.n) * 55)}ms"` : sg} aria-label="${tr(`${i === ice ? 'Frozen' : 'Empty'}, ${w}${BL[b] ? ', ' + BL[b] : ''}`)}">${i === ice ? '❄' : i === G.start && G.board.every(q => !q) ? STAR : BN[b] || ''}</button>`;
+    return `<button data-i="${i}" class="${c}"${o.fx === 'wave' && !wide ? ` style="animation-delay:${Math.round(Math.hypot(y - (mid / G.n | 0), x - mid % G.n) * 55)}ms"` : sg} aria-label="${tr(`${i === ice ? 'Frozen' : 'Empty'}, ${w}${BL[b] ? ', ' + BL[b] : ''}`)}">${i === ice ? '❄' : (G.starts ? G.starts.includes(i) : i === G.start && G.board.every(q => !q)) ? STAR : BN[b] || ''}</button>`;
   });
 }
 function scores() {
@@ -224,9 +225,11 @@ function render(fresh) {
   paint(cells(G, { draft: mine() ? put() : S.table && S.peer || [], last: G.last, wrong: c && G.opt.check === 'live' ? c.bad.flatMap(x => x.cells) : [], fx: S.fx, hint: S.hint && S.hint.n > 1 ? S.hint.cells : null, fresh }));
   $('hand').innerHTML = G.phase === 'over' ? over() : hot() && !mine() || G.phase === 'hand' && shown() === G.turn && (G.undo || G.note) ? card() : rack(c);
   if (S.table) { look(); if (mine()) { const d = put(), k = JSON.stringify(d); if (k !== S.sent) { S.sent = k; Net.send(S.role === 'host' ? Object.values(S.eps)[0] : S.up, { t: 'draft', p: d }); } } else S.sent = ''; }
+  const wd = $('words'); if (wd) { wd.style.minHeight = (S.wh = Math.max(S.wh || 0, wd.offsetHeight)) + 'px'; } // the board keeps its size when a row of buttons goes
+  if (wide()) whereAmI();
   net(); clock(); if (kp && document.querySelector(kp)) document.querySelector(kp).focus();
 }
-const lastLine = () => { const l = S.G.log[S.G.log.length - 1]; return l ? `${l.n}: ${l.t}${l.p ? ', ' + plural(l.p, 'point') : ''}` : 'The first word covers the star.'; };
+const lastLine = () => { const l = S.G.log[S.G.log.length - 1]; return l ? `${l.n}: ${l.t}${l.p ? ', ' + plural(l.p, 'point') : ''}` : S.G.starts ? 'Start on any star.' : 'The first word covers the star.'; };
 function card() {
   const G = S.G, p = G.players[G.turn], u = G.undo;
   if (p.bot) return `<div class="pass" style="margin:auto 0"><span class="note">${esc(lastLine())}</span><b>${esc(p.name)} is thinking</b></div>`;
@@ -240,7 +243,7 @@ function rack(c) {
       : S.hint ? S.hint.text : S.sel >= 0 ? 'Now tap a square' : G.log.length && !daily ? lastLine() : daily ? 'Find the best play you can' : 'Your turn. ' + lastLine());
   const okk = c && !c.issue && (!live || !c.bad.length);
   let chips = c ? c.words.map(x => `<button data-w="${x.w}" class="${live ? x.good ? 'good' : 'poor' : ''}" aria-label="${x.w}${live ? x.good ? ', valid' : ', not in the dictionary' : ''}, look it up">${live ? x.good ? '✓ ' : '✕ ' : ''}${x.cat ? '★ ' : ''}${x.w} ${x.pts}</button>`).join('') : '';
-  if (my && !any && !S.swap) chips = (G.opt.kids ? '<button data-a="hint">Hint</button>' : p.hints > 0 || S.hint ? `<button data-a="hint">Hint ${p.hints}</button>` : '') + (p.power ? `<button data-a="power" class="main">Power tile</button>` : '') + (G.dbl ? '<button class="good" disabled>Turn doubled</button>' : '') + (G.theme && !p.guessed ? '<button data-a="guess">Guess the theme</button>' : '') + (G.lands ? '<button data-a="lands">Continents</button>' : '') + (G.opt.local ? '<button data-a="local">Local words</button>' : '') + (daily ? '' : `<button data-a="log">${G.bag.length || G.bagN || 0} tiles in the bag</button>`);
+  if (my && !any && !S.swap) chips = (G.opt.kids ? '<button data-a="hint">Hint</button>' : p.hints > 0 || S.hint ? `<button data-a="hint">Hint ${p.hints}</button>` : '') + (p.power ? `<button data-a="power" class="main">Power tile</button>` : '') + (G.dbl ? '<button class="good" disabled>Turn doubled</button>' : '') + (G.theme && !p.guessed ? '<button data-a="guess">Guess the theme</button>' : '') + (G.opt.local ? '<button data-a="local">Local words</button>' : '') + (daily ? '' : `<button data-a="log" aria-label="${G.bag.length || G.bagN || 0} tiles in the bag">Bag ${G.bag.length || G.bagN || 0}</button>`);
   if (!my) chips = `<button disabled>${esc(G.players[G.turn].name)}${G.players[G.turn].bot ? ' is thinking' : ' to play'}</button>`;
   const slots = S.order.map(r => S.draft.some(t => t.r === r) ? '<i></i>' : `<button class="tile${S.sel === r || S.swap && S.swap.has(r) ? ' sel' : ''}" data-r="${r}" aria-pressed="${S.sel === r || !!(S.swap && S.swap.has(r))}" aria-label="${L[r] === '_' ? 'Blank' : L[r]}, ${G.val[L[r]]} points">${L[r] === '_' ? '' : face(L[r], G.val[L[r]])}</button>`).join('');
   const off = my ? '' : 'disabled';
@@ -269,7 +272,7 @@ const doing = {
   pass() { if (!S.sure) { S.sure = true; return render(); } act({ k: 'pass' }); },
   play() { if (S.c && !S.c.issue) act({ k: 'play', t: S.draft.map(t => ({ r: t.r, i: t.i, as: t.as })) }); },
   again() { const o = S.G.opt, r = S.role; go('home'); if (o.town) return go('journey'); if (o.kind === 'boss') return startBoss(o.bossId); if (o.kind === 'ghost') return $('ghostB').click(); if (!o.daily) go(r === 'local' ? 'setup' : 'near'); },
-  lands() { const G = S.G; pop(`<h2>Continents</h2><p class="note">Whoever has the most points on a continent at the end earns ${E.LANDBONUS} extra.</p>${Object.entries(Wordlore.LANDS).map(([k, n]) => { const s = E.landLead(G, k), o = G.lands[k] || {}; return `<div class="phone"><i class="swatch l${k}"></i><b>${n}</b><span>${s >= 0 ? `<span data-nt>${esc(G.players[s].name)} ${o[s]}</span>` : Object.keys(o).length ? 'Level' : 'Open'}</span></div>`; }).join('')}<button class="main" data-shut>Back to game</button>`); },
+  lands() { const G = S.G; pop(`<h2>Continents</h2><p class="note">Whoever has the most points on a continent at the end earns ${E.LANDBONUS} extra. Tap a continent to go there.</p>${Object.entries(Wordlore.LANDS).map(([k, n]) => { const s = E.landLead(G, k), o = G.lands[k] || {}; return `<button class="phone" data-j="${k}"><i class="swatch l${k}"></i><b>${n}</b><span>${s >= 0 ? `<span data-nt>${esc(G.players[s].name)} ${o[s]}</span>` : Object.keys(o).length ? 'Level' : 'Star open'}</span></button>`; }).join('')}<button class="main" data-shut>Back to game</button>`, d => { if (d.j) { unpop(); z = 1; S.peek = null; seeCell(landSpot(+d.j)); look(); } }); },
   coach: () => openCoach(S.G), film: () => openFilm(S.G),
   local() { pop(`<h2>Local words</h2><p>Each one you play earns ${E.LOCAL} extra points.</p><div class="found">${S.G.opt.local.map(w => `<span style="color:var(--ink)">${esc(w.toLowerCase())}</span>`).join('')}</div><button class="main" data-shut>Back to game</button>`); },
   guess() { pop(`<h2>What is the hidden theme?</h2><p class="note">You get one guess. If you are right, you earn ${E.GUESS} points.</p><div class="grid2">${Object.entries(Wordlore.THEMES).map(([k, v]) => `<button data-t="${k}">${v[0]}</button>`).join('')}</div><button data-shut>Not yet</button>`, d => { if (d.t) { unpop(); act({ k: 'guess', t: d.t }); } }); },
@@ -302,6 +305,7 @@ $('board').onclick = e => {
   if (mine() && S.mode === 'freeze') return act({ k: 'power', p: 'freeze', i });
   if ((S.sel < 0 || !mine()) && !b.dataset.d && !S.table) { const n = e.timeStamp; if (n - tapped < 320) { tapped = 0; return zoomAt(wide() ? z > zmin() * 1.050 ? zmin() : 1 : z > 1 ? 1 : 2, e.clientX, e.clientY); } tapped = n; }
   if (wide() && z < .6 && mine() && S.sel >= 0) return zoomAt(1, e.clientX, e.clientY);
+  if (wide() && !(mine() && S.sel >= 0) && !b.dataset.d) { S.peek = i; whereAmI(); }
   boardTap(i);
 };
 function boardTap(i) {
@@ -346,7 +350,7 @@ let z = 1, tx = 0, ty = 0, tapped = 0; const fingers = new Map;
 function look() {
   if (window.tableView && tableView()) return;
   const f = $('field'), b = $('board'), mx = Math.max(0, (b.offsetWidth * z - f.clientWidth) / 2), my = Math.max(0, (b.offsetHeight * z - f.clientHeight) / 2);
-  const out = z > zmin() * 1.050; tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty)); b.style.transform = z === 1 && !tx && !ty ? '' : `translate(${tx}px,${ty}px) scale(${z})`; drawMini(); $('zoomB').setAttribute('aria-label', out ? 'Show whole board' : 'Zoom board');
+  const out = z > zmin() * 1.050, ox = wide() && out ? f.clientWidth * .4 : 0, oy = wide() && out ? f.clientHeight * .4 : 0; tx = Math.max(-mx - ox, Math.min(mx + ox, tx)); ty = Math.max(-my - oy, Math.min(my + oy, ty)); if (!ox) tx = Math.max(-mx, Math.min(mx, tx)), ty = Math.max(-my, Math.min(my, ty)); b.style.transform = z === 1 && !tx && !ty ? '' : `translate(${tx}px,${ty}px) scale(${z})`; drawMini(); $('zoomB').setAttribute('aria-label', out ? 'Show whole board' : 'Zoom board');
   $('zoomB').innerHTML = `<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.8 10.5h5.4${out ? '' : 'M10.5 7.8v5.4'}"/></svg>`;
 }
 const wide = () => !!S && S.G.bon.length !== S.G.n * S.G.n;
@@ -357,9 +361,19 @@ function fit() {
 function seeCell(i) { const b = $('board'), n = S.G.n, R = S.G.bon.length / n; tx = -((i % n + .5) / n - .5) * b.offsetWidth * z; ty = -(((i / n | 0) + .5) / R - .5) * b.offsetHeight * z; }
 /* the little map in the corner of the world board */
 const LANDC = { 1: '#f3b7a6', 2: '#b9d99b', 3: '#b7b3ea', 4: '#f2cf7a', 5: '#f0b3cf', 6: '#93d1cb', '~': '#c3dcf0' };
+// the busiest spot of a continent: its newest word, or else its star
+function landSpot(k) { const G = S.G, on = i => Wordlore.WORLD[i / G.n | 0][i % G.n] === String(k); if (!G.board[Wordlore.STARTS[k - 1]]) { const i = G.board.findIndex((t, i) => t && on(i)); if (i < 0) return Wordlore.STARTS[k - 1]; } const all = G.board.map((t, i) => t && on(i) ? i : -1).filter(i => i >= 0); return all[all.length >> 1]; }
+// names the continent and country of the tile you placed, the square you tapped, or the middle of the screen
+function whereAmI() {
+  const p = $('place'); p.hidden = !wide(); if (p.hidden) return; const G = S.G, n = G.n, R = G.bon.length / n, b = $('board'), d = S.draft.length ? S.draft[S.draft.length - 1].i : S.peek; let i = d;
+  if (i == null) { const x = Math.floor((.5 - tx / (b.offsetWidth * z)) * n), y = Math.floor((.5 - ty / (b.offsetHeight * z)) * R); let best = 1e9; G.bon.forEach((q, j) => { if (q === '#') return; const k = Math.hypot(j % n - x, (j / n | 0) - y) + (q === '~' ? .4 : 0); if (k < best) { best = k; i = j; } }); }
+  const k = Wordlore.WORLD[i / n | 0][i % n], name = Wordlore.placeAt(i % n, i / n | 0), s = k > 0 ? E.landLead(G, k) : -1, whole = z <= zmin() * 1.050 && d == null, h = whole ? '<b>World map</b><span>Tap for the continents</span>' : `<b>${name}</b><span>${k > 0 ? Wordlore.LANDS[k] : 'Sea route'}</span>${k > 0 ? `<span>${s >= 0 ? `${esc(G.players[s].name)} leads with ${G.lands[k][s]}` : 'Nobody leads yet'}</span>` : ''}`;
+  if (p.dataset.h !== h) { p.dataset.h = h; p.innerHTML = h; }
+}
 function drawMini() {
-  if (!wide() || $('mini').hidden) return; const c = $('mini'), x = c.getContext('2d'), G = S.G, n = G.n, k = 4, b = $('board'), f = $('field'); if (c.width !== n * k) { c.width = n * k; c.height = G.bon.length / n * k; } x.clearRect(0, 0, c.width, c.height);
+  whereAmI(); if (!wide() || $('mini').hidden) return; const c = $('mini'), x = c.getContext('2d'), G = S.G, n = G.n, k = 4, b = $('board'), f = $('field'); if (c.width !== n * k) { c.width = n * k; c.height = G.bon.length / n * k; } x.clearRect(0, 0, c.width, c.height);
   G.bon.forEach((q, i) => { if (q === '#') return; const Y = i / n | 0, X = i % n; x.fillStyle = G.board[i] ? '#3b3756' : LANDC[Wordlore.WORLD[Y][X]]; x.fillRect(X * k, Y * k, k, k); });
+  E.openStars(G).forEach(i => { x.fillStyle = '#3b3756'; x.beginPath(); x.arc((i % n + .5) * k, ((i / n | 0) + .5) * k, 6, 0, 7); x.fill(); x.fillStyle = '#fff0b5'; x.beginPath(); x.arc((i % n + .5) * k, ((i / n | 0) + .5) * k, 3.500, 0, 7); x.fill(); });
   const w = b.offsetWidth * z, h = b.offsetHeight * z; x.strokeStyle = '#a8324c'; x.lineWidth = 3; x.strokeRect(Math.max(1, (.5 - (f.clientWidth / 2 + tx) / w) * c.width), Math.max(1, (.5 - (f.clientHeight / 2 + ty) / h) * c.height), Math.min(c.width - 2, f.clientWidth / w * c.width), Math.min(c.height - 2, f.clientHeight / h * c.height));
 }
 { const go1 = e => { e.stopPropagation(); if (e.type === 'pointermove' && !e.buttons) return; const r = $('mini').getBoundingClientRect(), b = $('board'); if (z < .6) z = 1; tx = -((e.clientX - r.left) / r.width - .5) * b.offsetWidth * z; ty = -((e.clientY - r.top) / r.height - .5) * b.offsetHeight * z; look(); }; $('mini').addEventListener('pointerdown', go1); $('mini').addEventListener('pointermove', go1); }
@@ -369,7 +383,7 @@ $('field').addEventListener('wheel', e => { e.preventDefault(); zoomAt(z * Math.
 $('field').addEventListener('pointerdown', e => { if (drag && drag.g) return; if (e.isPrimary) fingers.clear(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.size > 1) { drag = null; moved = true; } });
 document.addEventListener('pointermove', e => {
   const p = fingers.get(e.pointerId); if (!p || drag) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
-  if (fingers.size === 1) { if (z <= zmin() || S && S.table || !moved && Math.hypot(dx, dy) < 7) return; moved = true; tx += dx; ty += dy; look(); }
+  if (fingers.size === 1) { if (z <= zmin() || S && S.table || !moved && Math.hypot(dx, dy) < 7) return; moved = true; S && (S.peek = null); tx += dx; ty += dy; look(); }
   else { const o = [...fingers].find(([k]) => k !== e.pointerId)[1], a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(e.clientX - o.x, e.clientY - o.y); tx += dx / 2; ty += dy / 2; zoomAt(z * b / (a || 1), (e.clientX + o.x) / 2, (e.clientY + o.y) / 2); }
   p.x = e.clientX; p.y = e.clientY;
 });
@@ -391,6 +405,7 @@ function clock() {
 function leave() {
   const r = S.role; pop(`<h2>Leave this game?</h2><p>${r === 'host' ? 'The other phones wait for you. Your game is saved here, or one of them can carry on without you.' : r === 'client' ? 'You can come back through My games.' : 'It is saved under My games, so you can continue later.'}</p><button class="main" data-stay="1">Keep playing</button><button data-out="1">${S.G.opt.daily ? 'Leave' : 'Save and leave'}</button>`, d => { unpop(); if (d.out) go('home'); });
 }
+$('place').onclick = () => doing.lands();
 $('menuB').onclick = () => {
   const G = S.G; pop(`<h2>Game menu</h2><p class="note">${LANGS[G.opt.lang]}${G.opt.lang === 'mix' ? ' languages' : ''}, ${{ solo: 'each for themselves', teams: 'two teams', coop: 'together' }[G.opt.mode]}, ${G.opt.check === 'live' ? 'live check' : 'challenge'}</p><button data-m="log">Moves and tiles left</button>${canTable() || S.table ? `<button data-m="table">${S.table ? 'Stop sharing one table' : 'Make one big table'}</button>` : ''}<button data-m="set">Colours and sound</button><button data-m="rules">Short rules</button><button data-m="out">${G.opt.daily ? 'Leave' : 'Save and leave'}</button><button class="main" data-shut>Back to game</button>`,
     d => { if (d.m === 'log') doing.log(); if (d.m === 'set') settings(); if (d.m === 'table') { unpop(); tableMenu(); } if (d.m === 'out') leave(); if (d.m === 'rules') pop(`<h2>Short rules</h2><ul style="display:grid;gap:8px"><li>Place tiles in one line, joined to a word on the board.</li><li>Every new word must be in the dictionary.</li><li>2L and 3L multiply a letter. 2W and 3W multiply the whole word. Each counts once.</li><li>All seven tiles in one turn: ${E.FULL_RACK} extra points.</li><li>A blank can be any letter but scores nothing.</li><li>The game ends when a player runs out of tiles and the bag is empty, or when everyone keeps skipping.</li></ul><button class="main" data-shut>Back to game</button>`); });
@@ -415,7 +430,7 @@ function drawFound() {
 $('nearL').onclick = e => { const ep = e.target.dataset.ep; if (ep) { joining.note = 'Connecting to ' + seen[ep].name; Net.ask(ep); drawFound(); } };
 function sendLobby() { if (!lobby) return; const o = me.opts, about = `${LANGS[o.lang]}${o.lang === 'mix' ? ' languages' : ''}, ${o.kids ? 'kids board' : SHAPES[o.shape].toLowerCase() + ' board'}, ${{ solo: 'each for themselves', teams: 'two teams', coop: 'together' }[o.mode]}${o.cat ? ', ' + Wordlore.CATS[o.cat].n : ''}${o.powers ? ', power tiles' : ''}${o.blitz ? ', 60-second turns' : ''}`; lobby.players.forEach(p => p.ep && Net.send(p.ep, { t: 'lobby', host: lobby.players[0].name, players: lobby.players.map(q => ({ name: q.name })), about })); }
 // only accept a game from another phone when every part has the expected shape
-const sound = g => !!g && g.v === 2 && g.n > 4 && g.n < 60 && Number.isInteger(g.n) && Array.isArray(g.board) && g.board.length % g.n === 0 && g.board.length === g.bon.length && (g.board.length === g.n * g.n && g.n < 16 || g.n === Wordlore.WORLD[0].length && g.board.length === g.n * Wordlore.WORLD.length) && (!g.opt.cat || !!Wordlore.CATS[g.opt.cat]) && (!g.lands || Object.values(g.lands).every(o => Object.values(o).every(Number.isFinite))) && g.board.every(t => !t || /^[A-Z]$/.test(t.l) && Number.isFinite(t.v)) && Array.isArray(g.bon) && g.bon.every(b => /^[.#~dtDT]$/.test(b)) && Object.values(g.val).every(Number.isFinite) && Array.isArray(g.players) && g.players.length < 5 && g.players.every(p => Number.isFinite(p.score) && Number.isFinite(p.hints || 0) && p.rack.every(l => /^[A-Z_?]$/.test(l))) && ['solo', 'teams', 'coop'].includes(g.opt.mode) && ['en', 'af', 'mix'].includes(g.opt.lang) && Number.isFinite(g.target) && !g.opt.daily;
+const sound = g => !!g && g.v === 2 && g.n > 4 && g.n < 60 && Number.isInteger(g.n) && Array.isArray(g.board) && g.board.length % g.n === 0 && g.board.length === g.bon.length && (g.board.length === g.n * g.n && g.n < 16 || g.n === Wordlore.WORLD[0].length && g.board.length === g.n * Wordlore.WORLD.length) && (!g.opt.cat || !!Wordlore.CATS[g.opt.cat]) && (!g.lands || Object.values(g.lands).every(o => Object.values(o).every(Number.isFinite))) && g.board.every(t => !t || /^[A-Z]$/.test(t.l) && Number.isFinite(t.v)) && Array.isArray(g.bon) && g.bon.every(b => /^[.#~dtDT]$/.test(b)) && Object.values(g.val).every(Number.isFinite) && Array.isArray(g.players) && g.players.length < 5 && g.players.every(p => Number.isFinite(p.score) && Number.isFinite(p.hints || 0) && p.rack.every(l => /^[A-Z_?]$/.test(l))) && ['solo', 'teams', 'coop'].includes(g.opt.mode) && ['en', 'af', 'mix'].includes(g.opt.lang) && Number.isFinite(g.target) && (!g.starts || Array.isArray(g.starts) && g.starts.every(Number.isInteger)) && !g.opt.daily;
 const stateFor = (s, bk) => ({ t: 'state', g: E.view(S.G, s), seat: s, bk });
 function broadcast() { const bk = pack(S.G); for (const s in S.eps) if (Net.links.has(S.eps[s])) Net.send(S.eps[s], stateFor(+s, bk)); }
 Object.assign(Net.on, {
@@ -428,7 +443,7 @@ Object.assign(Net.on, {
     pop(`<h2>${joining ? 'Join ' + esc(x.name) + '?' : esc(x.name) + ' wants to join'}</h2><p>Check that both phones show this number:</p><p class="code">${esc(code)}</p><div class="two"><button data-n="1">No</button><button class="main" data-y="1">${joining ? 'Yes, join' : 'Yes, let in'}</button></div>`, d => { unpop(); if (d.y) Net.accept(ep); else { Net.reject(ep); if (joining) { joining.note = ''; drawFound(); } } });
   },
   on(ep) {
-    if (joining || S && S.lost) { if (joining) { joining.up = ep; joining.host = (seen[ep] || {}).name || 'Host'; } else { S.up = ep; } Net.quiet(); Net.send(ep, { t: 'hello', ver: 3, id: me.id, name: (me.name || 'Player').trim().slice(0, 14) }); }
+    if (joining || S && S.lost) { if (joining) { joining.up = ep; joining.host = (seen[ep] || {}).name || 'Host'; } else { S.up = ep; } Net.quiet(); Net.send(ep, { t: 'hello', ver: 4, id: me.id, name: (me.name || 'Player').trim().slice(0, 14) }); }
   },
   no(ep) { unpop(); if (joining) { joining.note = 'That did not connect. Try again.'; drawFound(); } if (S) S.asked = false; },
   off(ep) {
@@ -441,7 +456,7 @@ Object.assign(Net.on, {
   msg(ep, m) {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') {
-      if (m.ver !== 3) { tell('Different versions', 'Install the same version of Wordlay on both phones, then try again.'); return Net.drop(ep); }
+      if (m.ver !== 4) { tell('Different versions', 'Install the same version of Wordlay on both phones, then try again.'); return Net.drop(ep); }
       const id = String(m.id || ''), name = String(m.name || 'Player').slice(0, 14);
       if (S && S.role === 'host') { const s = S.G.players.findIndex(p => p.id && p.id === id); if (s < 0 || s === S.seat) return Net.drop(ep); S.eps[s] = ep; S.away.delete(s); if (S.sub && S.sub.has(s)) { S.sub.delete(s); S.G.players[s].bot = ''; } changed(true); return; }
       if (lobby) { if (lobby.players.length > 3 || lobby.players.some(p => p.id === id)) return Net.drop(ep); lobby.players.push({ id, name, ep }); feel.tap(); drawSetup(); } return;
