@@ -24,6 +24,7 @@ PY
   echo "NOT FOUND: $1"
 }
 {
+adb shell settings put global hide_error_dialogs 1
 adb install -r out/Wordlay.apk
 adb logcat -c
 adb shell am start -W -n $APP/.MainActivity
@@ -40,4 +41,4 @@ adb shell dumpsys package $APP | grep -E "versionName|granted=true"
 adb logcat -d | grep -E "FATAL EXCEPTION|chromium.*(Uncaught|ERROR)|NearbyConnections.*(fail|denied)" | tail -40
 } > screens/log.txt 2>&1
 cat screens/log.txt
-grep -q RUNNING screens/log.txt && ! grep -qE "FATAL EXCEPTION|Uncaught" screens/log.txt
+! grep -q 'NOT FOUND' screens/log.txt && grep -q RUNNING screens/log.txt && ! grep -qE "FATAL EXCEPTION|Uncaught" screens/log.txt
