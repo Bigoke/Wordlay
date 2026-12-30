@@ -19,7 +19,7 @@ if best: print(best[1],best[2])
 PY
 )
     [ -n "$at" ] && { adb shell input tap $at; echo "tapped: $1"; sleep 3; return; }
-    sleep 3
+    adb shell input swipe 540 1700 540 1000 400; sleep 2 # further down the page?
   done
   echo "NOT FOUND: $1"
 }
